@@ -28,7 +28,7 @@ object PortfolioBackup {
             val zip = ZipFile(tempArchive)
             try {
                 manifest.writeText(
-                    "MyCapital backup\nformat=3\ndatabaseVersion=$version\ncreatedAt=\${System.currentTimeMillis()}\nencryption=none\n",
+                    "MyCapital backup\nformat=3\ndatabaseVersion=$version\ncreatedAt=${System.currentTimeMillis()}\nencryption=none\n",
                     Charsets.UTF_8
                 )
                 val parameters = ZipParameters().apply {
