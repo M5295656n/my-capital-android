@@ -135,7 +135,7 @@ internal fun MarketCalendarSection(
                             instrument.contains("акци", ignoreCase = true) -> "Не применяется"
                             instrument.contains("структурн", ignoreCase = true) && instrument.contains("дисконт", ignoreCase = true) -> "Обычный купон не предусмотрен; доход определяется условиями выпуска"
                             it.couponRate != null -> it.couponRate
-                            else -> "Не опубликован"
+                            else -> "Не сообщено"
                         }
                         add("Купон: $couponLabel")
                         if (instrument.contains("облигац", ignoreCase = true)) {
