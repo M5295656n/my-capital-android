@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ru.mycapital.app.data.MarketCalendarItemEntity
 import ru.mycapital.app.data.PayoutEntity
+import ru.mycapital.app.data.stripStoredCreditRatings
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -141,7 +142,7 @@ internal fun MarketCalendarSection(
                             val issueRating = extractCreditRating(it.summary, "выпуска")
                             val issuerRating = extractCreditRating(it.summary, "эмитента")
                             add("Рейтинг выпуска: " + (issueRating?.takeIf { value -> value.isNotBlank() } ?: "Не сообщено"))
-                            add("Рейтинг эмитента: " + (issuerRating?.takeIf { value -> value.isNotBlank() } ?: "Не сообщено")
+                            add("Рейтинг эмитента: " + (issuerRating?.takeIf { value -> value.isNotBlank() } ?: "Не сообщено"))
                         }
                     }
                     it.couponAmount?.let { value -> add("Размер купона: $value") }
