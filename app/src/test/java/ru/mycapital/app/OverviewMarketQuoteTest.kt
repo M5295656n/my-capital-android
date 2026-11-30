@@ -156,8 +156,60 @@ class OverviewMarketQuoteTest {
     }
 
     @Test
+    fun imoexQuoteUsesLastAndPreviousClose() {
+        val json = """{"marketdata":{"columns":["SECID","BOARDID","LAST","PREVPRICE","CHANGE"],"data":[["IMOEX","SNDX",2750.0,2700.0,50.0]]}}"""
+        val quote = parseMoexIndexQuoteJson(json)
+        assertEquals("IMOEX", quote?.ticker)
+        assertEquals(2750.0, quote?.price ?: Double.NaN, 0.000001)
+        assertEquals(1.8518518519, quote?.changePercent ?: Double.NaN, 0.000001)
+    }
+
+    @Test
+    fun imoexQuoteDoesNotInventChangeWhenOnlyPreviousCloseIsAvailable() {
+        val json = """{"marketdata":{"columns":["SECID","BOARDID","LAST","PREVPRICE","CHANGE"],"data":[["IMOEX","SNDX",null,2700.0,null]]}}"""
+        val quote = parseMoexIndexQuoteJson(json)
+        assertEquals(2700.0, quote?.price ?: Double.NaN, 0.000001)
+        assertNull(quote?.changePercent)
+    }
+
+    @Test
+    fun imoexQuoteUsesNativeIndexMarketdataFields() {
+        val json = """{"marketdata":{"columns":["SECID","BOARDID","CURRENTVALUE","LASTVALUE","LASTCHANGE"],"data":[["IMOEX","SNDX",2750.0,2700.0,50.0]]}}"""
+        val quote = parseMoexIndexQuoteJson(json)
+        assertEquals("IMOEX", quote?.ticker)
+        assertEquals(2750.0, quote?.price ?: Double.NaN, 0.000001)
+        assertEquals(1.8518518519, quote?.changePercent ?: Double.NaN, 0.000001)
+    }
+
+    @Test
+    fun imoexQuoteUsesLastIndexValueWhenMarketIsClosed() {
+        val json = """{"marketdata":{"columns":["SECID","BOARDID","CURRENTVALUE","LASTVALUE","LASTCHANGE"],"data":[["IMOEX","SNDX",null,2700.0,null]]}}"""
+        val quote = parseMoexIndexQuoteJson(json)
+        assertEquals(2700.0, quote?.price ?: Double.NaN, 0.000001)
+        assertNull(quote?.changePercent)
+    }
+
+    @Test
     fun invalidRatesDoNotProducePercentage() {
         assertNull(calculateQuoteChangePercent(91.0, 0.0))
         assertNull(calculateQuoteChangePercent(Double.NaN, 90.0))
     }
+    @Test
+    fun cbrDynamicXmlHistoryParsesDailyRatesAndSkipsInvalidRecords() {
+        val xml = """<?xml version="1.0" encoding="windows-1251"?>
+            <ValCurs ID="R01235" DateRange1="01.11.2026" DateRange2="03.11.2026">
+              <Record Date="01.11.2026"><Nominal>1</Nominal><Value>78,25</Value></Record>
+              <Record Date="02.11.2026"><Nominal>1</Nominal><Value>79,10</Value></Record>
+              <Record Date="03.11.2026"><Nominal>1</Nominal><Value>invalid</Value></Record>
+            </ValCurs>"""
+
+        val history = parseCbrDynamicRateXml(xml)
+
+        assertEquals(listOf("2026-11-01", "2026-11-02"), history.map { it.first })
+        assertEquals(78.25, history[0].second, 0.000001)
+        assertEquals(79.10, history[1].second, 0.000001)
+    }
+
 }
+
+// CI coverage includes the native MOEX index marketdata schema.

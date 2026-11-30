@@ -19,6 +19,15 @@ interface PortfolioDao {
     suspend fun updateAssetPrice(assetId: Long, price: Double, updatedAt: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuoteHistory(quote: QuoteHistoryEntity)
+
+    @Query("SELECT * FROM quote_history WHERE ticker = :ticker ORDER BY receivedAt ASC")
+    fun observeQuoteHistory(ticker: String): Flow<List<QuoteHistoryEntity>>
+
+    @Query("SELECT * FROM quote_history WHERE ticker = :ticker ORDER BY receivedAt DESC LIMIT 1")
+    suspend fun getLatestQuoteHistory(ticker: String): QuoteHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAsset(asset: AssetEntity): Long
 
     @Delete
@@ -75,7 +84,7 @@ interface PortfolioDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBrokerAccountAssets(snapshots: List<BrokerAccountAssetEntity>)
 
-    @Query("SELECT * FROM operations ORDER BY operationDate DESC")
+    @Query("SELECT * FROM operations ORDER BY operationDate DESC, id DESC")
     fun observeOperations(): Flow<List<OperationEntity>>
 
     @Query("SELECT * FROM operations WHERE accountId = :accountId ORDER BY operationDate ASC, id ASC")
@@ -93,8 +102,11 @@ interface PortfolioDao {
     @Query("SELECT * FROM operations WHERE sourceKey = :sourceKey LIMIT 1")
     suspend fun getOperationBySourceKey(sourceKey: String): OperationEntity?
 
-    @Query("UPDATE operations SET settlementDate = :settlementDate WHERE sourceKey = :sourceKey")
-    suspend fun updateOperationSettlementDate(sourceKey: String, settlementDate: Long)
+    @Query("DELETE FROM operations WHERE id = :operationId")
+    suspend fun deleteOperationById(operationId: Long)
+
+    @Query("UPDATE operations SET operationDate = :operationDate, settlementDate = :settlementDate WHERE sourceKey = :sourceKey")
+    suspend fun updateOperationTimestamps(sourceKey: String, operationDate: Long, settlementDate: Long)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertImportedOperation(operation: OperationEntity): Long

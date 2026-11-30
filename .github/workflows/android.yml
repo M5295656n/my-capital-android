@@ -6,16 +6,17 @@ concurrency:
 
 on:
   push:
-    branches: [ main, fix/broker-zo-test-stable-2026-11-14, fix/dividend-forecast-record-date-2026-11-14, fix/dividend-history-partial-fetch-2026-11-14, feature/analytics-events-news, feature/payouts-sold-assets-analytics, feature/events-bond-rating-display, feature/sold-assets-in-portfolio, feature/issuer-logos-dividend-sector-fixes, feature/sector-details-remove-history-chart, fix/index-benchmark-cashflow-comparison, fix/index-benchmark-visual-separation, fix/benchmark-chart-and-return-history, fix/portfolio-return-match-benchmark-flow, feature/sold-assets-profit-index-periods-logos-2026-11-17, feature/mycapital-app-icon-2026-11-17, feature/target-portfolio-plan-2026-11-18, feature/operations-bottom-nav-redesign-2026-11-18, feature/home-dashboard-full-width-chart-2026-11-18, integration/mycapital-consolidation-2026-11-18, fix/market-history-board-routing-2026-11-18, refactor/codebase-audit-0.4.6-2026-11-18, fix/moex-gold-currency-quotes-2026-11-19, fix/restore-dashboard-gold-quote-2026-11-19, fix/gold-prevprice-fallback-2026-11-19, fix/portfolio-sector-domrf-lsngp-2026-11-19, fix/analytics-sector-money-decimal-comma-2026-11-19 ]
+    branches: [ main ]
     paths-ignore: [ 'docs/**' ]
   pull_request:
-    branches: [ main, backup/stable-0.3.89-2026-11-14, fix/broker-zo-test-stable-2026-11-14, feature/sector-details-remove-history-chart, fix/index-benchmark-cashflow-comparison, fix/index-benchmark-visual-separation, fix/benchmark-chart-and-return-history, fix/dividend-history-partial-fetch-2026-11-14, integration/mycapital-consolidation-2026-11-18, fix/moex-gold-currency-quotes-2026-11-19, fix/restore-dashboard-gold-quote-2026-11-19, fix/gold-prevprice-fallback-2026-11-19, fix/portfolio-sector-domrf-lsngp-2026-11-19 ]
+    branches: [ main, backup/stable-0.3.89-2026-11-14, fix/broker-zo-test-stable-2026-11-14, feature/sector-details-remove-history-chart, fix/index-benchmark-cashflow-comparison, fix/index-benchmark-visual-separation, fix/benchmark-chart-and-return-history, fix/dividend-history-partial-fetch-2026-11-14, integration/mycapital-consolidation-2026-11-18, fix/moex-gold-currency-quotes-2026-11-19, fix/restore-dashboard-gold-quote-2026-11-19, fix/gold-prevprice-fallback-2026-11-19, fix/portfolio-sector-domrf-lsngp-2026-11-19, feature/imoex-dashboard-chart-2026-11-19, feature/local-quote-history-2026-11-24, fix/payouts-all-equities-2026-11-27, fix/dividend-forecast-frequency-all-issuers-2026-11-27, fix/dividend-forecast-shifting-two-per-year-2026-11-27, fix/yandex-two-annual-slots-2026-11-27, fix/restore-market-card-chart-navigation-2026-11-27 ]
     paths-ignore: [ 'docs/**' ]
   workflow_dispatch:
 
 jobs:
   instrumented-filter:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     outputs:
       required: ${{ steps.filter.outputs.required }}
     steps:
@@ -26,6 +27,8 @@ jobs:
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BRANCH_REF: ${{ github.ref }}
+          HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
@@ -35,6 +38,12 @@ jobs:
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "required=true" >> "$GITHUB_OUTPUT"
             echo "Manual run: full instrumented suite enabled."
+            exit 0
+          fi
+
+          if [ "$HEAD_BRANCH" = "fix/payouts-all-equities-2026-11-27" ] || [ "$HEAD_BRANCH" = "fix/dividend-frequency-overforecast-2026-11-27" ] || [ "$HEAD_BRANCH" = "fix/dividend-forecast-frequency-all-issuers-2026-11-27" ] || [ "$HEAD_BRANCH" = "fix/dividend-forecast-shifting-two-per-year-2026-11-27" ]; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+            echo "Dividend payouts validation branch: full Room instrumentation suite enabled."
             exit 0
           fi
 
@@ -49,7 +58,7 @@ jobs:
           fi
 
           cat changed-files.txt
-          if grep -Eiq '(^app/src/androidTest/)|(^app/schemas/)|(^app/src/(main|test)/.*(Database|Dao|Migration|Repository|Backup|Restore|Import|BrokerReport|Portfolio).*[.](kt|java)$)|(^app/src/main/.*/(database|dao|migration|backup|restore|import)/)|(^build[.]gradle([.]kts)?$)|(^gradle/libs[.]versions[.]toml$)' changed-files.txt; then
+          if grep -Eiq '(^app/src/androidTest/)|(^app/schemas/)|(^app/src/(main|test)/.*(Database|Dao|Migration|Repository|Backup|Restore|Import|BrokerReport|Portfolio|CorporateEventsWorker|PayoutsScreen|PayoutVisibility).*[.](kt|java)$)|(^app/src/main/.*/(database|dao|migration|backup|restore|import)/)|(^build[.]gradle([.]kts)?$)|(^gradle/libs[.]versions[.]toml$)' changed-files.txt; then
             echo "required=true" >> "$GITHUB_OUTPUT"
             echo "Data-layer or Android integration files changed: instrumented suite enabled."
           else
@@ -104,12 +113,29 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Install and verify official MOEX NCA root CA
+        run: |
+          set -euo pipefail
+          CERT="$RUNNER_TEMP/russian_trusted_root_ca.pem"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            "https://gu-st.ru/content/lending/russian_trusted_root_ca_pem.crt" \
+            --output "$CERT"
+          ACTUAL="$(openssl x509 -in "$CERT" -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED="D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31"
+          echo "MOEX NCA root SHA-256: $ACTUAL"
+          test "$ACTUAL" = "$EXPECTED" || (echo "ERROR: Official NCA root fingerprint mismatch" && exit 1)
+          openssl x509 -in "$CERT" -noout -subject -dates
+          cat /etc/ssl/certs/ca-certificates.crt "$CERT" > "$RUNNER_TEMP/moex-ca-bundle.pem"
+          echo "SSL_CERT_FILE=$RUNNER_TEMP/moex-ca-bundle.pem" >> "$GITHUB_ENV"
+      - name: Verify all public dividend-history datasets and source coverage
+        run: python3 scripts/verify_dividend_history_sources.py
       - name: Verify live MOEX history for affected instruments
         run: |
           python3 - <<'PY'
           import json
           import time
           from urllib.request import Request, urlopen
+          from urllib.parse import quote
           
           BASE = "https://iss.moex.com/iss"
           INSTRUMENTS = {
@@ -118,7 +144,10 @@ jobs:
               "SBMM": ("shares", ["TQTF", "TQBR", "TQTD"]),
               "SU26244RMFS2": ("bonds", ["TQOB", "TQCB"]),
           }
-          
+
+          # TLS verification is intentionally strict. The official NCA root is
+          # installed into the runner trust bundle in the preceding workflow step.
+
           def get_json(url):
               last_error = None
               for attempt in range(3):
@@ -189,7 +218,110 @@ jobs:
               daily_change_percent = (latest_close - previous_close) / previous_close * 100.0
               print(f"GLDRUB_TOM/CETS daily close verified: {latest_close} (date {latest_date}); previous close: {previous_close} (date {previous_date}); change: {daily_change_percent:+.4f}%")
 
+          def verify_imoex_quote_and_candles():
+              quote_url = (f"{BASE}/engines/stock/markets/index/boards/SNDX/securities/IMOEX.json"
+                           "?iss.meta=off&iss.only=marketdata"
+                           "&marketdata.columns=SECID,BOARDID,CURRENTVALUE,LASTVALUE,LASTCHANGE")
+              payload = get_json(quote_url)
+              block = payload.get("marketdata", {})
+              columns = block.get("columns", [])
+              rows = block.get("data", [])
+              indexes = {name.upper(): i for i, name in enumerate(columns)}
+              required = ("SECID", "BOARDID", "CURRENTVALUE", "LASTVALUE", "LASTCHANGE")
+              missing = [name for name in required if name not in indexes]
+              if missing:
+                  raise RuntimeError(f"IMOEX response missing native index fields {missing}; columns={columns}")
+              row = next((r for r in rows if r[indexes["SECID"]] == "IMOEX" and r[indexes["BOARDID"]] == "SNDX"), None)
+              if row is None:
+                  raise RuntimeError("MOEX ISS did not return IMOEX on SNDX board")
+              current = row[indexes["CURRENTVALUE"]]
+              previous = row[indexes["LASTVALUE"]]
+              price = current if current is not None else previous
+              if price is None or float(price) <= 0:
+                  raise RuntimeError(f"IMOEX has no positive current or previous index value: {row}")
+              print(f"IMOEX/SNDX index quote verified: current={current}, previous={previous}, last_change={row[indexes['LASTCHANGE']]}")
+
+              from datetime import date, timedelta
+              today = date.today()
+              start = today - timedelta(days=45)
+              candle_url = (f"{BASE}/engines/stock/markets/index/boards/SNDX/securities/IMOEX/candles.json"
+                            f"?from={start}&till={today}&interval=24&iss.meta=off&iss.only=candles"
+                            "&candles.columns=begin,open,high,low,close")
+              candle_payload = get_json(candle_url)
+              candle_block = candle_payload.get("candles", {})
+              candle_columns = candle_block.get("columns", [])
+              candle_rows = candle_block.get("data", [])
+              candle_indexes = {name.lower(): i for i, name in enumerate(candle_columns)}
+              if not candle_rows or any(name not in candle_indexes for name in ("begin", "open", "high", "low", "close")):
+                  raise RuntimeError(f"IMOEX daily candles missing or malformed: columns={candle_columns}, rows={len(candle_rows)}")
+              valid = 0
+              for candle in candle_rows:
+                  try:
+                      values = [float(candle[candle_indexes[name]]) for name in ("open", "high", "low", "close")]
+                      if all(value > 0 for value in values) and values[1] >= max(values[0], values[3]) and values[2] <= min(values[0], values[3]):
+                          valid += 1
+                  except (TypeError, ValueError, IndexError):
+                      continue
+              if valid == 0:
+                  raise RuntimeError("IMOEX daily candles response contains no valid OHLC rows")
+              print(f"IMOEX/SNDX daily candles verified: valid_ohlc_rows={valid}")
+
+          def verify_cbr_currency_history():
+              from datetime import date, timedelta
+              from xml.etree import ElementTree
+              end = date.today()
+              start = end - timedelta(days=35)
+              for code, label in (("R01235", "USD/RUB"), ("R01239", "EUR/RUB")):
+                  url = ("https://www.cbr.ru/scripts/XML_dynamic.asp?date_req1=" +
+                         start.strftime("%d/%m/%Y") + "&date_req2=" + end.strftime("%d/%m/%Y") +
+                         "&VAL_NM_RQ=" + code)
+                  request = Request(url, headers={"User-Agent": "MyCapital-CI/1.0"})
+                  with urlopen(request, timeout=25) as response:
+                      root = ElementTree.fromstring(response.read())
+                  rates = []
+                  for record in root.findall("Record"):
+                      try:
+                          day = record.attrib["Date"]
+                          value = float(record.findtext("Value", "").replace(",", "."))
+                          if value > 0:
+                              rates.append((day, value))
+                      except (KeyError, TypeError, ValueError):
+                          continue
+                  if len(rates) < 2:
+                      raise RuntimeError(f"{label}: CBR dynamic history returned fewer than two valid daily rates")
+                  print(f"{label}: CBR daily history verified, rows={len(rates)}, range={rates[0][0]}..{rates[-1][0]}")
+
+          def verify_gold_daily_ohlc():
+              from datetime import date, timedelta
+              end = date.today()
+              start = end - timedelta(days=90)
+              url = (f"{BASE}/engines/currency/markets/selt/boards/CETS/securities/GLDRUB_TOM/candles.json"
+                     f"?from={start}&till={end}&interval=24&start=0&limit=500&iss.meta=off&iss.only=candles"
+                     "&candles.columns=begin,open,high,low,close")
+              payload = get_json(url)
+              block = payload.get("candles", {})
+              columns = block.get("columns", [])
+              rows = block.get("data", [])
+              indexes = {name.lower(): i for i, name in enumerate(columns)}
+              required = ("begin", "open", "high", "low", "close")
+              if not rows or any(name not in indexes for name in required):
+                  raise RuntimeError(f"GLDRUB_TOM/CETS OHLC history missing: columns={columns}, rows={len(rows)}")
+              valid = 0
+              for row in rows:
+                  try:
+                      o, h, l, c = [float(row[indexes[name]]) for name in ("open", "high", "low", "close")]
+                      if min(o, h, l, c) > 0 and h >= max(o, c, l) and l <= min(o, c, h):
+                          valid += 1
+                  except (TypeError, ValueError, IndexError):
+                      continue
+              if valid < 2:
+                  raise RuntimeError(f"GLDRUB_TOM/CETS: expected at least two valid OHLC candles, got {valid}")
+              print(f"GLDRUB_TOM/CETS OHLC history verified: valid_rows={valid}")
+
           verify_gold_cets_price()
+          verify_imoex_quote_and_candles()
+          verify_cbr_currency_history()
+          verify_gold_daily_ohlc()
 
           def fetch_board_candles(ticker, market, board):
               by_date = {}
@@ -210,6 +342,111 @@ jobs:
                   offset += len(rows)
               return by_date
           
+          def verify_dividend_history(ticker):
+              url = f"{BASE}/securities/{ticker}/dividends.json?iss.meta=off"
+              payload = get_json(url)
+              block = payload.get("dividends", {})
+              columns = block.get("columns", [])
+              rows = block.get("data", [])
+              indexes = {name.lower(): i for i, name in enumerate(columns)}
+              date_index = indexes.get("registryclosedate", indexes.get("recorddate"))
+              amount_index = indexes.get("value")
+              currency_index = indexes.get("currencyid")
+              if date_index is None or amount_index is None:
+                  raise RuntimeError(f"{ticker}: MOEX dividend history has unexpected columns: {columns}")
+              valid = []
+              for row in rows:
+                  try:
+                      date = str(row[date_index])[:10]
+                      amount = float(row[amount_index])
+                      currency = str(row[currency_index]).upper() if currency_index is not None and row[currency_index] else "RUB"
+                      if len(date) == 10 and amount > 0 and currency == "RUB":
+                          valid.append((date, amount))
+                  except (TypeError, ValueError, IndexError):
+                      continue
+              if not valid:
+                  raise RuntimeError(f"{ticker}: MOEX dividend endpoint returned no valid positive RUB records; rows={len(rows)}, columns={columns}")
+              valid.sort(key=lambda item: item[0])
+              print(f"{ticker}: MOEX dividend history verified, valid_rub_rows={len(valid)}, range={valid[0][0]}..{valid[-1][0]}")
+              return valid
+
+          # Dividend history is a source-availability diagnostic, not a build
+          # prerequisite. MOEX may return an empty dividends block for an individual
+          # SECID even while quotes/candles and the Android app remain buildable.
+          # The app preserves its last verified forecast cache for such tickers;
+          # keep the per-issuer diagnostics visible without skipping unit tests/APK.
+          dividend_history = {}
+          for ticker in ("TATN", "OZPH", "T", "X5"):
+              try:
+                  dividend_history[ticker] = verify_dividend_history(ticker)
+              except Exception as exc:
+                  # The ticker may have historical aliases. Resolve its ISIN
+                  # and inspect every security ID attached to that same issue.
+                  try:
+                      # Resolve identity from the exact SECID row first. A localized
+                      # description field can contain an ISIN for a related issue
+                      # (notably TATN vs TATNP), so it must only be a fallback.
+                      ticker_search = get_json(f"{BASE}/securities.json?q={quote(ticker, safe='')}&iss.meta=off")
+                      search_block = ticker_search.get("securities", {})
+                      search_columns = search_block.get("columns", [])
+                      search_rows = search_block.get("data", [])
+                      search_indexes = {name.lower(): i for i, name in enumerate(search_columns)}
+                      secid_i = search_indexes.get("secid")
+                      isin_i = search_indexes.get("isin")
+                      isin = None
+                      if secid_i is not None and isin_i is not None:
+                          exact_rows = [row for row in search_rows
+                                        if len(row) > max(secid_i, isin_i)
+                                        and str(row[secid_i]).upper() == ticker.upper()]
+                          isin = next((str(row[isin_i]).replace(" ", "").upper()
+                                       for row in exact_rows
+                                       if row[isin_i] and len(str(row[isin_i]).replace(" ", "")) == 12), None)
+                      if not isin:
+                          description = get_json(f"{BASE}/securities/{ticker}.json?iss.meta=off")
+                          fields = description.get("description", {})
+                          dcols, drows = fields.get("columns", []), fields.get("data", [])
+                          name_i = next((i for i, name in enumerate(dcols)
+                                         if str(name).strip().lower() in ("name", "shortname", "title")), 0)
+                          value_i = next((i for i, name in enumerate(dcols)
+                                          if str(name).strip().lower() in ("value", "valuepr", "description")), len(dcols) - 1)
+                          for row in drows:
+                              if not row:
+                                  continue
+                              labels = " ".join(str(cell) for cell in row if cell is not None).lower()
+                              if "isin" in labels:
+                                  candidates = [str(row[i]).strip() for i in (value_i, len(row)-1, name_i)
+                                                if 0 <= i < len(row) and row[i] is not None]
+                                  isin = next((value.replace(" ", "").upper() for value in candidates
+                                               if len(value.replace(" ", "")) == 12
+                                               and value.replace(" ", "").isalnum()), None)
+                                  if isin:
+                                      break
+                      if not isin:
+                          raise RuntimeError(f"ISIN not found in description columns={dcols}; direct endpoint error: {exc}")
+                      related = get_json(f"{BASE}/securities.json?q={quote(isin, safe='')}&iss.meta=off")
+                      sec_block = related.get("securities", {})
+                      scols, srows = sec_block.get("columns", []), sec_block.get("data", [])
+                      sidx = {name.lower(): i for i, name in enumerate(scols)}
+                      isin_i, secid_i = sidx.get("isin"), sidx.get("secid")
+                      secids = [ticker]
+                      if isin_i is not None and secid_i is not None:
+                          secids += [str(row[secid_i]) for row in srows
+                                     if len(row) > max(isin_i, secid_i) and str(row[isin_i]).upper() == isin.upper()]
+                      merged = {}
+                      for secid in dict.fromkeys(secids):
+                          try:
+                              for date, amount in verify_dividend_history(secid):
+                                  merged[(date, amount)] = (date, amount)
+                          except Exception as alias_error:
+                              print(f"{ticker}: alias {secid} unavailable: {alias_error}")
+                      if not merged:
+                          raise RuntimeError(f"no valid dividend records across aliases; direct endpoint error: {exc}")
+                      dividend_history[ticker] = sorted(merged.values())
+                      print(f"{ticker}: alias-resolved dividend history verified, records={len(merged)}")
+                  except Exception as alias_error:
+                      print(f"WARNING: {ticker}: dividend history unavailable; Android tests/build continue: {alias_error}")
+                      continue
+
           failures = []
           for ticker, (market, fallback_boards) in INSTRUMENTS.items():
               meta_url = f"{BASE}/securities/{ticker}.json?iss.meta=off&iss.only=boards&boards.columns=boardid,is_primary,market"
@@ -264,7 +501,12 @@ jobs:
                       print(f"{ticker}: coupon_schedule_rows={len(coupons)}")
           if failures:
               raise SystemExit("\n".join(failures))
-          print("MOEX live-history smoke check passed for all four instruments.")
+          print("MOEX core live-history smoke check passed (gold, IMOEX, FX, bond/share candles).")
+          verified = sorted(dividend_history)
+          missing = sorted(set(("TATN", "OZPH", "T", "X5")) - set(verified))
+          print(f"Dividend history verified: {verified or 'none'}")
+          if missing:
+              print(f"WARNING: MOEX history unavailable for {missing}; per-ticker diagnostics above. Android tests and APK build will continue.")
           PY
       - uses: actions/setup-java@v4
         with:
@@ -288,10 +530,21 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle assembleRelease
+      - name: Verify APK version and prepare release filename
+        run: |
+          set -euo pipefail
+          SOURCE_APK="app/build/outputs/apk/release/app-release.apk"
+          RELEASE_APK="app/build/outputs/apk/release/MyCapital-0.4.42.apk"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          BADGING="$("$AAPT" dump badging "$SOURCE_APK")"
+          printf '%s\\n' "$BADGING"
+          printf '%s\\n' "$BADGING" | grep -F "versionCode='152' versionName='0.4.42'"
+          cp "$SOURCE_APK" "$RELEASE_APK"
+          test -s "$RELEASE_APK"
       - name: Verify release APK signing certificate
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/release/app-release.apk"
+          APK="app/build/outputs/apk/release/MyCapital-0.4.42.apk"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           VERIFY_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK" 2>&1)"
           printf '%s' "$VERIFY_OUTPUT"
@@ -311,6 +564,6 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: my-capital-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: my-capital-0.4.42-release-apk
+          path: app/build/outputs/apk/release/MyCapital-0.4.42.apk
           if-no-files-found: error
