@@ -42,6 +42,9 @@ object PortfolioBackup {
             } finally {
                 manifest.delete()
             }
+            check(tempArchive.length() in 1..MAX_ARCHIVE_BYTES) {
+                "Размер резервной копии превышает допустимый предел."
+            }
             context.contentResolver.openOutputStream(destination, "w")?.use { output ->
                 tempArchive.inputStream().use { it.copyTo(output) }
             } ?: error("Не удалось записать файл резервной копии.")
@@ -120,13 +123,18 @@ object PortfolioBackup {
             }
 
             // Extract only the two expected entries; never unpack arbitrary archive paths.
-            zip.extractFile(MANIFEST_ENTRY, extractDir.absolutePath)
-            zip.extractFile(BACKUP_ENTRY, extractDir.absolutePath)
-            check(File(extractDir, MANIFEST_ENTRY).length() in 1..MAX_MANIFEST_BYTES &&
-                tempDb.length() in 1..MAX_DATABASE_ENTRY_BYTES) {
-                "Фактический размер распакованных данных превышает допустимый предел."
+            val manifestFile = File(extractDir, MANIFEST_ENTRY)
+            zip.getInputStream(manifestHeader).use { input ->
+                manifestFile.outputStream().use { output ->
+                    copyBounded(input, output, MAX_MANIFEST_BYTES, "Размер манифеста превышает допустимый предел.")
+                }
             }
-            val manifest = File(extractDir, MANIFEST_ENTRY).readText(Charsets.UTF_8)
+            zip.getInputStream(databaseHeader).use { input ->
+                tempDb.outputStream().use { output ->
+                    copyBounded(input, output, MAX_DATABASE_ENTRY_BYTES, "Размер базы в архиве превышает допустимый предел.")
+                }
+            }
+            val manifest = manifestFile.readText(Charsets.UTF_8)
             val validPlain = manifest.startsWith("MyCapital backup") &&
                 manifest.contains("format=3") && manifest.contains("encryption=none") && !encrypted
             val validLegacy = manifest.startsWith("MyCapital backup") &&
@@ -148,7 +156,9 @@ object PortfolioBackup {
             try {
                 // Initialize the singleton if restore is invoked before the first screen opens it.
                 val currentDatabase = PortfolioDatabase.getInstance(context)
-                PortfolioDatabase.beginRestore()
+                check(PortfolioDatabase.beginRestore() === currentDatabase) {
+                    "Экземпляр базы данных изменился перед началом восстановления."
+                }
                 restoreGateAcquired = true
                 currentDatabase.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
                     check(cursor.moveToFirst() && cursor.getInt(0) == 0 &&
@@ -215,6 +225,24 @@ object PortfolioBackup {
             archive.delete()
             extractDir.deleteRecursively()
         }
+    }
+
+    private fun copyBounded(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        maxBytes: Long,
+        errorMessage: String
+    ): Long {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            check(total <= maxBytes - count) { errorMessage }
+            output.write(buffer, 0, count)
+            total += count
+        }
+        return total
     }
 
     internal fun validateDatabase(file: File): Int {
