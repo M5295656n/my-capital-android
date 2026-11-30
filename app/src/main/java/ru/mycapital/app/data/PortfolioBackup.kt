@@ -147,10 +147,9 @@ object PortfolioBackup {
             var rollbackReady = false
             try {
                 // Initialize the singleton if restore is invoked before the first screen opens it.
-                PortfolioDatabase.getInstance(context)
+                val currentDatabase = PortfolioDatabase.getInstance(context)
                 PortfolioDatabase.beginRestore()
                 restoreGateAcquired = true
-                val currentDatabase = PortfolioDatabase.getInstance(context)
                 currentDatabase.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
                     check(cursor.moveToFirst() && cursor.getInt(0) == 0 &&
                         cursor.getInt(1) == cursor.getInt(2)) {
