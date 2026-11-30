@@ -345,6 +345,56 @@ class BrokerReportRepositoryInstrumentedTest {
         assertEquals(13.0, dao.getAsset(assetId)!!.currentPrice, 0.000001)
     }
 
+    @Test
+    fun reimportRemovesOnlyIisRegisterRowsAlreadyPresentInGeneralCashTable() = runBlocking {
+        val date = LocalDate.parse("2026-10-12")
+        val depositDate = date.atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        val transferDate = LocalDate.parse("2026-10-14")
+            .atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        dao.insertOperation(
+            OperationEntity(
+                assetId = null, operationType = "Пополнение", ticker = "RUB",
+                quantity = 1.0, price = 1_800.0, operationDate = depositDate,
+                note = "Импорт из брокерского отчёта: Зачисление д/с на ИИС",
+                sourceKey = "SBER:S25F9ZU:CASH:SBER:IIS:CASH:2026-10-12:1800.0:0.0:0",
+                accountId = "S25F9ZU"
+            )
+        )
+        dao.insertOperation(
+            OperationEntity(
+                assetId = null, operationType = "Внутренний перевод входящий", ticker = "RUB",
+                quantity = 1.0, price = 800.0, operationDate = transferDate,
+                note = "Импорт из брокерского отчёта: Перевод д/с с договора 403RY0J на договор S25F9ZU",
+                sourceKey = "SBER:S25F9ZU:CASH:SBER:IIS:CASH:2026-10-14:800.0:0.0:0",
+                accountId = "S25F9ZU"
+            )
+        )
+
+        val report = report(
+            accountId = "S25F9ZU",
+            cashFlows = listOf(
+                BrokerReportCashFlow(
+                    date, "Зачисление д/с", 1_800.0, 0.0,
+                    "SBER:CASH:2026-10-12:Зачисление д/с:1800.0:0.0:0"
+                ),
+                BrokerReportCashFlow(
+                    transferDate, "Перевод д/с с договора 403RY0J, ТП Основной рынок на договор S25F9ZU, ТП Основной рынок",
+                    800.0, 0.0,
+                    "SBER:CASH:2026-10-14:transfer:800.0:0.0:0"
+                )
+            )
+        )
+
+        val result = repository.importBrokerReportHistory(report)
+        val operations = dao.getOperationsForAccount("S25F9ZU")
+
+        assertEquals(2, result.imported)
+        assertEquals(2, operations.size)
+        assertEquals(1, operations.count { it.operationType == "Пополнение" && it.price == 1_800.0 })
+        assertEquals(1, operations.count { it.operationType == "Внутренний перевод входящий" && it.price == 800.0 })
+        assertEquals(0, operations.count { it.sourceKey?.contains(":CASH:SBER:IIS:CASH:") == true })
+    }
+
     private fun report(
         accountId: String = "403RY0J",
         closingCash: Double = 100.0,
