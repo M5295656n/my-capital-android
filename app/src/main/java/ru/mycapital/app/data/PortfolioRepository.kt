@@ -24,6 +24,59 @@ internal fun resolveImportedAssetType(existingType: String, reportedType: String
 }
 
 
+private data class BrokerCashOperationIdentity(
+    val operationType: String,
+    val operationDate: Long,
+    val amountCents: Long
+)
+
+private fun brokerCashFlowIdentity(
+    flow: BrokerReportCashFlow,
+    accountId: String
+): BrokerCashOperationIdentity? {
+    val typeAndAmount = when (flow.kind) {
+        BrokerCashFlowKind.DEPOSIT -> "Пополнение" to flow.credit
+        BrokerCashFlowKind.INTERNAL_TRANSFER -> {
+            val transfer = flow.internalTransfer ?: return null
+            if (accountId != transfer.fromAccountId && accountId != transfer.toAccountId) return null
+            when {
+                flow.credit > 0.0 && flow.debit == 0.0 && accountId == transfer.toAccountId ->
+                    "Внутренний перевод входящий" to flow.credit
+                flow.debit > 0.0 && flow.credit == 0.0 && accountId == transfer.fromAccountId ->
+                    "Внутренний перевод исходящий" to flow.debit
+                else -> return null
+            }
+        }
+        else -> return null
+    }
+    val amount = typeAndAmount.second
+    if (!amount.isFinite() || amount <= 0.0) return null
+    return BrokerCashOperationIdentity(
+        operationType = typeAndAmount.first,
+        operationDate = flow.date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+        amountCents = kotlin.math.round(amount * 100.0).toLong()
+    )
+}
+
+private fun brokerCashOperationIdentity(operation: OperationEntity): BrokerCashOperationIdentity? {
+    if (operation.operationType != "Пополнение" &&
+        operation.operationType != "Внутренний перевод входящий" &&
+        operation.operationType != "Внутренний перевод исходящий"
+    ) return null
+    val amount = operation.quantity * operation.price
+    if (!amount.isFinite() || amount <= 0.0) return null
+    return BrokerCashOperationIdentity(
+        operationType = operation.operationType,
+        operationDate = operation.operationDate,
+        amountCents = kotlin.math.round(amount * 100.0).toLong()
+    )
+}
+
+private fun isIisRegisterCashOperation(sourceKey: String?): Boolean =
+    sourceKey?.contains(":CASH:SBER:IIS:CASH:") == true ||
+        sourceKey?.startsWith("SBER:IIS:CASH:") == true
+
+
 /**
  * Calculates the remaining acquisition cost using the same FIFO lot convention
  * as sale history and realized-profit calculations. Books are isolated by
@@ -258,6 +311,32 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         var unsettledSkipped = 0
         var payoutsImported = 0
         database.withTransaction {
+            // Older app versions imported IIS tax-register rows alongside the same
+            // general cash-operation rows. Re-imports must repair those existing
+            // duplicates, but only when the current report proves an equivalent row
+            // exists in its general cash-operation table. Register-only contributions
+            // are retained, and equal-valued genuine repeated deposits keep their count.
+            val generalCashFlowCounts = report.cashFlows
+                .asSequence()
+                .filter { it.rowKey.startsWith("SBER:CASH:") }
+                .mapNotNull { brokerCashFlowIdentity(it, report.accountId) }
+                .groupingBy { it }
+                .eachCount()
+            if (generalCashFlowCounts.isNotEmpty()) {
+                val removedCounts = mutableMapOf<BrokerCashOperationIdentity, Int>()
+                dao.getOperationsForAccount(report.accountId)
+                    .filter { isIisRegisterCashOperation(it.sourceKey) }
+                    .forEach { operation ->
+                        val identity = brokerCashOperationIdentity(operation) ?: return@forEach
+                        val allowed = generalCashFlowCounts[identity] ?: 0
+                        val alreadyRemoved = removedCounts.getOrDefault(identity, 0)
+                        if (alreadyRemoved < allowed) {
+                            dao.deleteOperationById(operation.id)
+                            removedCounts[identity] = alreadyRemoved + 1
+                            duplicates++
+                        }
+                    }
+            }
             if (dao.getBrokerAccount(report.accountId) == null) {
                 dao.upsertBrokerAccount(
                     BrokerAccountEntity(
@@ -365,7 +444,9 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                 )
                 // Older app versions used an unscoped key. Respect it during upgrade
                 // so re-importing an old statement cannot create a duplicate.
-                if (dao.getOperationBySourceKey(flow.rowKey) != null) {
+                if (dao.getOperationBySourceKey(scopedSourceKey) != null ||
+                    dao.getOperationBySourceKey(flow.rowKey) != null
+                ) {
                     duplicates++
                 } else {
                     val id = dao.insertImportedOperation(row)
