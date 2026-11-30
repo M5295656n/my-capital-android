@@ -79,14 +79,16 @@ internal fun OperationsScreen(
     modifier: Modifier = Modifier
 ) {
     var operationTypeFilter by remember { mutableStateOf("Все") }
+    var operationDateFilter by remember { mutableStateOf(OperationHistoryRange.ALL) }
     var searchQuery by remember { mutableStateOf("") }
-    val visibleOperations = remember(operations, selectedAccountId, operationTypeFilter, searchQuery) {
+    val visibleOperations = remember(operations, selectedAccountId, operationTypeFilter, operationDateFilter, searchQuery) {
         operations.filter { operation ->
             val matchesAccount = when (selectedAccountId) {
                 ALL_HISTORY_ACCOUNTS -> true
                 UNASSIGNED_HISTORY_ACCOUNT -> historyAccountId(operation) == null
                 else -> historyAccountId(operation) == selectedAccountId
             }
+            val matchesDate = isOperationWithinHistoryRange(operation.operationDate, operationDateFilter)
             val matchesType = when (operationTypeFilter) {
                 "Сделки" -> operation.operationType == "Покупка" || operation.operationType == "Продажа"
                 "Деньги" -> operation.operationType == "Пополнение" || operation.operationType == "Вывод"
@@ -98,7 +100,7 @@ internal fun OperationsScreen(
                 operation.ticker.orEmpty().contains(query, ignoreCase = true) ||
                 operation.operationType.contains(query, ignoreCase = true) ||
                 operation.note.contains(query, ignoreCase = true)
-            matchesAccount && matchesType && matchesQuery
+            matchesAccount && matchesDate && matchesType && matchesQuery
         }.let(::sortOperationsChronologically)
     }
     val purchases = visibleOperations.count { it.operationType == "Покупка" }
@@ -182,6 +184,17 @@ internal fun OperationsScreen(
                         selected = operationTypeFilter == filter,
                         onClick = { operationTypeFilter = filter },
                         label = { Text(filter, maxLines = 1) }
+                    )
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OperationHistoryRange.entries.forEach { range ->
+                    FilterChip(
+                        selected = operationDateFilter == range,
+                        onClick = { operationDateFilter = range },
+                        label = { Text(range.label, maxLines = 1) }
                     )
                 }
             }
