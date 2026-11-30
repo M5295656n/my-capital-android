@@ -13,7 +13,9 @@ object PortfolioBackup {
     private const val DATABASE_FILE = "my_capital.db"
     private const val BACKUP_ENTRY = "my_capital.db"
     private const val MANIFEST_ENTRY = "manifest.txt"
-    private const val DATABASE_VERSION = PORTFOLIO_DATABASE_VERSION
+    private const val MIN_SUPPORTED_DATABASE_VERSION = 14
+    private const val MAX_DATABASE_ENTRY_BYTES = 256L * 1024L * 1024L
+    private const val MAX_MANIFEST_BYTES = 64L * 1024L
     private const val MAX_ARCHIVE_BYTES = 256L * 1024L * 1024L
 
     data class BackupInfo(val databaseVersion: Int, val databaseBytes: Long)
@@ -80,23 +82,38 @@ object PortfolioBackup {
         val tempDb = File(extractDir, BACKUP_ENTRY)
         try {
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                archive.outputStream().use { output -> input.copyTo(output) }
+                archive.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        check(total <= MAX_ARCHIVE_BYTES) { "Размер архива превышает допустимый предел." }
+                        output.write(buffer, 0, count)
+                    }
+                }
             } ?: error("Не удалось открыть архив.")
             check(archive.length() in 1..MAX_ARCHIVE_BYTES) { "Размер архива недопустим." }
             extractDir.mkdirs()
 
             val plainZip = ZipFile(archive)
             val headers = plainZip.fileHeaders
-            check(headers.isNotEmpty() && headers.all { it.fileName == MANIFEST_ENTRY || it.fileName == BACKUP_ENTRY }) {
-                "Архив содержит неизвестные файлы или имеет неверный формат."
-            }
-            check(headers.any { it.fileName == MANIFEST_ENTRY } && headers.any { it.fileName == BACKUP_ENTRY }) {
-                "В архиве отсутствует база данных или манифест."
+            check(headers.size == 2 && headers.map { it.fileName }.toSet() == setOf(MANIFEST_ENTRY, BACKUP_ENTRY)) {
+                "Архив должен содержать только один манифест и одну базу данных."
             }
             val encrypted = headers.any { it.isEncrypted }
             check(headers.all { it.isEncrypted == encrypted }) { "Формат архива некорректен." }
+            val manifestHeader = headers.single { it.fileName == MANIFEST_ENTRY }
+            val databaseHeader = headers.single { it.fileName == BACKUP_ENTRY }
+            check(manifestHeader.uncompressedSize in 1..MAX_MANIFEST_BYTES &&
+                databaseHeader.uncompressedSize in 1..MAX_DATABASE_ENTRY_BYTES) {
+                "Размер распакованных данных недопустим."
+            }
             val zip = if (encrypted) {
-                require(password != null && password.isNotEmpty()) { "Это старая зашифрованная копия. Введите пароль AES-256." }
+                require(password != null && password.isNotEmpty()) {
+                    "Это старая зашифрованная копия. Введите пароль AES-256."
+                }
                 ZipFile(archive, password)
             } else {
                 ZipFile(archive)
@@ -105,9 +122,13 @@ object PortfolioBackup {
             // Extract only the two expected entries; never unpack arbitrary archive paths.
             zip.extractFile(MANIFEST_ENTRY, extractDir.absolutePath)
             zip.extractFile(BACKUP_ENTRY, extractDir.absolutePath)
+            check(File(extractDir, MANIFEST_ENTRY).length() in 1..MAX_MANIFEST_BYTES &&
+                tempDb.length() in 1..MAX_DATABASE_ENTRY_BYTES) {
+                "Фактический размер распакованных данных превышает допустимый предел."
+            }
             val manifest = File(extractDir, MANIFEST_ENTRY).readText(Charsets.UTF_8)
             val validPlain = manifest.startsWith("MyCapital backup") &&
-                manifest.contains("format=3") && manifest.contains("encryption=none")
+                manifest.contains("format=3") && manifest.contains("encryption=none") && !encrypted
             val validLegacy = manifest.startsWith("MyCapital backup") &&
                 manifest.contains("format=2") && manifest.contains("encryption=AES-256") && encrypted
             check(validPlain || validLegacy) {
@@ -118,20 +139,75 @@ object PortfolioBackup {
             check(manifest.contains("databaseVersion=$version")) { "Версия базы не совпадает с манифестом." }
 
             val target = context.getDatabasePath(DATABASE_FILE)
-            val rollback = File(context.cacheDir, "mycapital-before-restore.db")
-            if (target.exists()) target.copyTo(rollback, overwrite = true)
+            val targetDirectory = requireNotNull(target.parentFile) { "Не удалось определить папку базы данных." }
+            val rollback = File.createTempFile("mycapital-before-restore-", ".db", targetDirectory)
+            val candidate = File.createTempFile("mycapital-restore-candidate-", ".db", targetDirectory)
+            var restoreGateAcquired = false
+            var databaseClosed = false
+            var rollbackReady = false
             try {
+                // Initialize the singleton if restore is invoked before the first screen opens it.
+                PortfolioDatabase.getInstance(context)
+                PortfolioDatabase.beginRestore()
+                restoreGateAcquired = true
+                val currentDatabase = PortfolioDatabase.getInstance(context)
+                currentDatabase.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getInt(0) == 0 &&
+                        cursor.getInt(1) == cursor.getInt(2)) {
+                        "Не удалось подготовить текущую базу к восстановлению."
+                    }
+                }
                 PortfolioDatabase.closeForRestore()
+                databaseClosed = true
+
+                val wal = File(target.absolutePath + "-wal")
+                check(!wal.exists() || wal.length() == 0L) {
+                    "Журнал базы данных остался активным. Повторите восстановление."
+                }
+                if (target.exists()) {
+                    target.copyTo(rollback, overwrite = true)
+                    validateDatabase(rollback)
+                    rollbackReady = true
+                }
+
+                tempDb.copyTo(candidate, overwrite = true)
+                validateDatabase(candidate)
+                java.nio.file.Files.move(
+                    candidate.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
                 File(target.absolutePath + "-wal").delete()
                 File(target.absolutePath + "-shm").delete()
-                tempDb.copyTo(target, overwrite = true)
-                validateDatabase(target)
             } catch (error: Exception) {
-                if (rollback.exists()) rollback.copyTo(target, overwrite = true)
-                File(target.absolutePath + "-wal").delete()
-                File(target.absolutePath + "-shm").delete()
+                if (databaseClosed) {
+                    if (rollbackReady) {
+                        val rollbackCandidate = File.createTempFile(
+                            "mycapital-rollback-candidate-", ".db", targetDirectory
+                        )
+                        try {
+                            rollback.copyTo(rollbackCandidate, overwrite = true)
+                            validateDatabase(rollbackCandidate)
+                            java.nio.file.Files.move(
+                                rollbackCandidate.toPath(),
+                                target.toPath(),
+                                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                            )
+                        } finally {
+                            rollbackCandidate.delete()
+                        }
+                    } else if (!target.exists()) {
+                        target.delete()
+                    }
+                    File(target.absolutePath + "-wal").delete()
+                    File(target.absolutePath + "-shm").delete()
+                }
                 throw error
             } finally {
+                if (restoreGateAcquired) PortfolioDatabase.endRestore()
+                candidate.delete()
                 rollback.delete()
             }
             return BackupInfo(version, tempDb.length())
@@ -147,8 +223,9 @@ object PortfolioBackup {
         val db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
         try {
             val version = db.version
-            check(version == DATABASE_VERSION) {
-                "Версия базы в архиве ($version) не поддерживается этой версией приложения."
+            check(version in MIN_SUPPORTED_DATABASE_VERSION..PORTFOLIO_DATABASE_VERSION) {
+                "Версия базы в архиве ($version) не поддерживается. Допустимый диапазон: " +
+                    "$MIN_SUPPORTED_DATABASE_VERSION–$PORTFOLIO_DATABASE_VERSION."
             }
             db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
                 check(cursor.moveToFirst() && cursor.getString(0) == "ok") {
