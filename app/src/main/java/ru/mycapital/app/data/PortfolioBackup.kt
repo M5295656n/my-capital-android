@@ -154,6 +154,7 @@ object PortfolioBackup {
             var restoreGateAcquired = false
             var databaseClosed = false
             var rollbackReady = false
+            var candidateInstalled = false
             try {
                 // Initialize the singleton if restore is invoked before the first screen opens it.
                 val currentDatabase = PortfolioDatabase.getInstance(context)
@@ -174,6 +175,7 @@ object PortfolioBackup {
                 check(!wal.exists() || wal.length() == 0L) {
                     "Журнал базы данных остался активным. Повторите восстановление."
                 }
+                removeDatabaseSidecars(target)
                 if (target.exists()) {
                     target.copyTo(rollback, overwrite = true)
                     validateDatabase(rollback)
@@ -188,10 +190,9 @@ object PortfolioBackup {
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING
                 )
-                File(target.absolutePath + "-wal").delete()
-                File(target.absolutePath + "-shm").delete()
+                candidateInstalled = true
             } catch (error: Exception) {
-                if (databaseClosed) {
+                if (databaseClosed && candidateInstalled) {
                     if (rollbackReady) {
                         val rollbackCandidate = File.createTempFile(
                             "mycapital-rollback-candidate-", ".db", targetDirectory
@@ -208,11 +209,12 @@ object PortfolioBackup {
                         } finally {
                             rollbackCandidate.delete()
                         }
-                    } else if (!target.exists()) {
-                        target.delete()
+                    } else {
+                        check(target.delete() || !target.exists()) {
+                            "Не удалось удалить неподтверждённую восстановленную базу."
+                        }
                     }
-                    File(target.absolutePath + "-wal").delete()
-                    File(target.absolutePath + "-shm").delete()
+                    removeDatabaseSidecars(target)
                 }
                 throw error
             } finally {
@@ -225,6 +227,17 @@ object PortfolioBackup {
             password?.fill('\u0000')
             archive.delete()
             extractDir.deleteRecursively()
+        }
+    }
+
+    private fun removeDatabaseSidecars(databaseFile: File) {
+        listOf(
+            File(databaseFile.absolutePath + "-wal"),
+            File(databaseFile.absolutePath + "-shm")
+        ).forEach { sidecar ->
+            check(!sidecar.exists() || sidecar.delete()) {
+                "Не удалось удалить служебный файл базы данных: ${sidecar.name}."
+            }
         }
     }
 
