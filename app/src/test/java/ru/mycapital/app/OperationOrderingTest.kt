@@ -6,7 +6,7 @@ import ru.mycapital.app.data.OperationEntity
 
 class OperationOrderingTest {
     @Test
-    fun sortsEveryOperationTypeByTimestampThenInsertionId() {
+    fun sortsEveryOperationTypeNewestFirstAndUsesDescendingIdForTies() {
         val operations = listOf(
             operation(id = 3, type = "Покупка", date = 20_000L),
             operation(id = 2, type = "Пополнение", date = 10_000L),
@@ -16,9 +16,9 @@ class OperationOrderingTest {
 
         val ordered = sortOperationsChronologically(operations)
 
-        assertEquals(listOf(1L, 2L, 3L, 4L), ordered.map { it.id })
+        assertEquals(listOf(4L, 3L, 2L, 1L), ordered.map { it.id })
         assertEquals(
-            listOf("Дивиденд", "Пополнение", "Покупка", "Продажа"),
+            listOf("Продажа", "Покупка", "Пополнение", "Дивиденд"),
             ordered.map { it.operationType }
         )
     }
