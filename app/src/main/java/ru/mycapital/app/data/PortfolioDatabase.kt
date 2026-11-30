@@ -166,15 +166,71 @@ abstract class PortfolioDatabase : RoomDatabase() {
         }
 
         @Volatile private var INSTANCE: PortfolioDatabase? = null
+        @Volatile private var restoreInProgress: Boolean = false
+        private val backupRestoreLock = java.util.concurrent.locks.ReentrantReadWriteLock(true)
+
+        /**
+         * Keeps a live Room database open while VACUUM INTO creates a backup snapshot.
+         * Restore takes the write lock and therefore waits for any active snapshot.
+         */
+        internal fun <T> withBackupSnapshot(block: () -> T): T {
+            val lock = backupRestoreLock.readLock()
+            lock.lock()
+            try {
+                synchronized(this) {
+                    check(!restoreInProgress) {
+                        "Резервное копирование недоступно: выполняется восстановление."
+                    }
+                }
+                return block()
+            } finally {
+                lock.unlock()
+            }
+        }
+
+        /**
+         * Prevents another Room singleton or backup snapshot from using the database
+         * while the database file is replaced. Pair with endRestore() in a finally block.
+         */
+        fun beginRestore(): PortfolioDatabase {
+            val lock = backupRestoreLock.writeLock()
+            lock.lock()
+            try {
+                return synchronized(this) {
+                    check(!restoreInProgress) { "Восстановление базы данных уже выполняется." }
+                    val database = requireNotNull(INSTANCE) { "База данных ещё не открыта." }
+                    restoreInProgress = true
+                    database
+                }
+            } catch (error: Throwable) {
+                lock.unlock()
+                throw error
+            }
+        }
 
         @Synchronized
         fun closeForRestore() {
-            INSTANCE?.close()
+            val database = INSTANCE
             INSTANCE = null
+            database?.close()
+        }
+
+        fun endRestore() {
+            val shouldUnlock = synchronized(this) {
+                if (!restoreInProgress) false
+                else {
+                    restoreInProgress = false
+                    true
+                }
+            }
+            if (shouldUnlock) backupRestoreLock.writeLock().unlock()
         }
 
         fun getInstance(context: Context): PortfolioDatabase =
-            INSTANCE ?: synchronized(this) {
+            synchronized(this) {
+                check(!restoreInProgress) {
+                    "База данных временно недоступна: выполняется восстановление."
+                }
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     PortfolioDatabase::class.java,

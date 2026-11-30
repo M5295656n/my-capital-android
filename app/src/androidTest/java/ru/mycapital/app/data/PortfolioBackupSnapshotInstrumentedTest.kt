@@ -17,6 +17,55 @@ class PortfolioBackupSnapshotInstrumentedTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
+    fun acceptsPreviousRoomVersionSoRoomCanRunThe19To20Migration() {
+        val database = PortfolioDatabase.getInstance(context)
+        database.openHelper.writableDatabase
+        val snapshot = File.createTempFile("mycapital-previous-version-", ".db", context.cacheDir)
+        try {
+            PortfolioBackup.createConsistentSnapshot(database, snapshot)
+            val previousVersionCopy = SQLiteDatabase.openDatabase(
+                snapshot.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READWRITE
+            )
+            try {
+                previousVersionCopy.execSQL("DROP INDEX IF EXISTS index_quote_history_ticker_receivedAt")
+                previousVersionCopy.execSQL("DROP TABLE IF EXISTS quote_history")
+                previousVersionCopy.version = PORTFOLIO_DATABASE_VERSION - 1
+            } finally {
+                previousVersionCopy.close()
+            }
+
+            assertEquals(PORTFOLIO_DATABASE_VERSION - 1, PortfolioBackup.validateDatabase(snapshot))
+            val databaseDirectory = requireNotNull(context.getDatabasePath("my_capital.db").parentFile)
+            val candidate = File.createTempFile("mycapital-restore-migration-", ".db", databaseDirectory)
+            try {
+                snapshot.copyTo(candidate, overwrite = true)
+                assertEquals(PORTFOLIO_DATABASE_VERSION, PortfolioBackup.migrateCandidateDatabase(context, candidate))
+                val migrated = SQLiteDatabase.openDatabase(
+                    candidate.absolutePath,
+                    null,
+                    SQLiteDatabase.OPEN_READONLY
+                )
+                try {
+                    migrated.rawQuery(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='quote_history'",
+                        null
+                    ).use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                    }
+                } finally {
+                    migrated.close()
+                }
+            } finally {
+                candidate.delete()
+            }
+        } finally {
+            snapshot.delete()
+        }
+    }
+
+    @Test
     fun createsConsistentSnapshotWithoutClosingLiveRoomDatabase() {
         val database = PortfolioDatabase.getInstance(context)
         database.openHelper.writableDatabase
