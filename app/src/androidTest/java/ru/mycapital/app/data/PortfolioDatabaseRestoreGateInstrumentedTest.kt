@@ -63,8 +63,11 @@ class PortfolioDatabaseRestoreGateInstrumentedTest {
             executor.submit {
                 try {
                     PortfolioDatabase.beginRestore()
-                    restoreEntered.countDown()
-                    PortfolioDatabase.endRestore()
+                    try {
+                        restoreEntered.countDown()
+                    } finally {
+                        PortfolioDatabase.endRestore()
+                    }
                 } catch (error: Throwable) {
                     failure.set(error)
                 }
@@ -78,7 +81,6 @@ class PortfolioDatabaseRestoreGateInstrumentedTest {
             finishSnapshot.countDown()
             executor.shutdownNow()
             executor.awaitTermination(5, TimeUnit.SECONDS)
-            PortfolioDatabase.endRestore()
         }
     }
 
