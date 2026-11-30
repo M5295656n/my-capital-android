@@ -10,7 +10,7 @@ internal const val PORTFOLIO_DATABASE_VERSION = 20
 @Database(
     entities = [QuoteHistoryEntity::class, AssetEntity::class, OperationEntity::class, PayoutEntity::class, CashBalanceEntity::class, PortfolioSnapshotEntity::class, IndexHistoryEntity::class, BrokerAccountCashEntity::class, BrokerAccountAssetEntity::class, BrokerAccountEntity::class, BrokerCashOpeningEntity::class, PortfolioCompositionSnapshotEntity::class, MarketCalendarItemEntity::class],
     version = PORTFOLIO_DATABASE_VERSION,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
     abstract fun portfolioDao(): PortfolioDao
