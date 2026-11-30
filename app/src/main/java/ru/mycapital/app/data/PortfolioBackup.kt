@@ -20,20 +20,12 @@ object PortfolioBackup {
 
     fun export(context: Context, destination: Uri): BackupInfo {
         val database = PortfolioDatabase.getInstance(context)
-        val source = context.getDatabasePath(DATABASE_FILE)
-        val tempDb = File(context.cacheDir, "mycapital-backup-${System.currentTimeMillis()}.db")
-        val tempArchive = File(context.cacheDir, "mycapital-backup-${System.currentTimeMillis()}.zip")
+        val tempDb = File.createTempFile("mycapital-backup-", ".db", context.cacheDir)
+        val tempArchive = File.createTempFile("mycapital-backup-", ".zip", context.cacheDir)
+        val manifest = File.createTempFile("mycapital-manifest-", ".txt", context.cacheDir)
         try {
-            database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { cursor ->
-                check(cursor.moveToFirst() && cursor.getInt(0) == 0 && cursor.getInt(1) == cursor.getInt(2)) {
-                    "Не удалось безопасно сохранить журнал базы данных. Повторите попытку."
-                }
-            }
-            check(source.isFile && source.length() > 0L) { "Локальная база данных не найдена." }
-            source.copyTo(tempDb, overwrite = true)
-            val version = validateDatabase(tempDb)
+            val version = createConsistentSnapshot(database, tempDb)
             val zip = ZipFile(tempArchive)
-            val manifest = File(context.cacheDir, "mycapital-manifest-${System.currentTimeMillis()}.txt")
             try {
                 manifest.writeText(
                     "MyCapital backup\nformat=3\ndatabaseVersion=$version\ncreatedAt=${System.currentTimeMillis()}\nencryption=none\n",
@@ -55,7 +47,31 @@ object PortfolioBackup {
         } finally {
             tempDb.delete()
             tempArchive.delete()
+            manifest.delete()
         }
+    }
+
+    internal fun createConsistentSnapshot(database: PortfolioDatabase, destination: File): Int {
+        val liveDatabase = database.openHelper.writableDatabase
+        val sqliteVersion = liveDatabase.query("SELECT sqlite_version()").use { cursor ->
+            check(cursor.moveToFirst()) { "Не удалось определить версию SQLite." }
+            cursor.getString(0)
+        }
+        val versionParts = sqliteVersion.split(".").mapNotNull { it.toIntOrNull() }
+        val supportsVacuumInto = versionParts.size >= 2 &&
+            (versionParts[0] > 3 || (versionParts[0] == 3 && versionParts[1] >= 27))
+        check(supportsVacuumInto) {
+            "Для согласованной резервной копии требуется SQLite 3.27 или новее. Текущая версия: $sqliteVersion."
+        }
+        check(!destination.exists() || destination.delete()) {
+            "Не удалось подготовить временный файл резервной копии."
+        }
+        val escapedPath = destination.absolutePath.replace("'", "''")
+        liveDatabase.execSQL("VACUUM INTO '$escapedPath'")
+        check(destination.isFile && destination.length() > 0L) {
+            "SQLite не создала файл резервной копии."
+        }
+        return validateDatabase(destination)
     }
 
     fun restore(context: Context, sourceUri: Uri, password: CharArray? = null): BackupInfo {
