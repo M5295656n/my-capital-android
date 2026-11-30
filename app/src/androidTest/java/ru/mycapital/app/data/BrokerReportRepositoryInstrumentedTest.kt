@@ -349,8 +349,8 @@ class BrokerReportRepositoryInstrumentedTest {
     fun reimportRemovesOnlyIisRegisterRowsAlreadyPresentInGeneralCashTable() = runBlocking {
         val date = LocalDate.parse("2026-10-12")
         val depositDate = date.atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
-        val transferDate = LocalDate.parse("2026-10-14")
-            .atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        val transferLocalDate = LocalDate.parse("2026-10-14")
+        val transferDate = transferLocalDate.atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
         dao.insertOperation(
             OperationEntity(
                 assetId = null, operationType = "Пополнение", ticker = "RUB",
@@ -378,7 +378,7 @@ class BrokerReportRepositoryInstrumentedTest {
                     "SBER:CASH:2026-10-12:Зачисление д/с:1800.0:0.0:0"
                 ),
                 BrokerReportCashFlow(
-                    transferDate, "Перевод д/с с договора 403RY0J, ТП Основной рынок на договор S25F9ZU, ТП Основной рынок",
+                    transferLocalDate, "Перевод д/с с договора 403RY0J, ТП Основной рынок на договор S25F9ZU, ТП Основной рынок",
                     800.0, 0.0,
                     "SBER:CASH:2026-10-14:transfer:800.0:0.0:0"
                 )
