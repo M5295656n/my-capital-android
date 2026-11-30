@@ -37,21 +37,28 @@ class PortfolioBackupSnapshotInstrumentedTest {
             }
 
             assertEquals(PORTFOLIO_DATABASE_VERSION - 1, PortfolioBackup.validateDatabase(snapshot))
-            assertEquals(PORTFOLIO_DATABASE_VERSION, PortfolioBackup.migrateCandidateDatabase(context, snapshot))
-            val migrated = SQLiteDatabase.openDatabase(
-                snapshot.absolutePath,
-                null,
-                SQLiteDatabase.OPEN_READONLY
-            )
+            val databaseDirectory = requireNotNull(context.getDatabasePath("my_capital.db").parentFile)
+            val candidate = File.createTempFile("mycapital-restore-migration-", ".db", databaseDirectory)
             try {
-                migrated.rawQuery(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name='quote_history'",
-                    null
-                ).use { cursor ->
-                    assertTrue(cursor.moveToFirst())
+                snapshot.copyTo(candidate, overwrite = true)
+                assertEquals(PORTFOLIO_DATABASE_VERSION, PortfolioBackup.migrateCandidateDatabase(context, candidate))
+                val migrated = SQLiteDatabase.openDatabase(
+                    candidate.absolutePath,
+                    null,
+                    SQLiteDatabase.OPEN_READONLY
+                )
+                try {
+                    migrated.rawQuery(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='quote_history'",
+                        null
+                    ).use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                    }
+                } finally {
+                    migrated.close()
                 }
             } finally {
-                migrated.close()
+                candidate.delete()
             }
         } finally {
             snapshot.delete()
