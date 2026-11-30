@@ -29,12 +29,30 @@ class PortfolioBackupSnapshotInstrumentedTest {
                 SQLiteDatabase.OPEN_READWRITE
             )
             try {
+                previousVersionCopy.execSQL("DROP INDEX IF EXISTS index_quote_history_ticker_receivedAt")
+                previousVersionCopy.execSQL("DROP TABLE IF EXISTS quote_history")
                 previousVersionCopy.version = PORTFOLIO_DATABASE_VERSION - 1
             } finally {
                 previousVersionCopy.close()
             }
 
             assertEquals(PORTFOLIO_DATABASE_VERSION - 1, PortfolioBackup.validateDatabase(snapshot))
+            assertEquals(PORTFOLIO_DATABASE_VERSION, PortfolioBackup.migrateCandidateDatabase(context, snapshot))
+            val migrated = SQLiteDatabase.openDatabase(
+                snapshot.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            )
+            try {
+                migrated.rawQuery(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='quote_history'",
+                    null
+                ).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                }
+            } finally {
+                migrated.close()
+            }
         } finally {
             snapshot.delete()
         }
