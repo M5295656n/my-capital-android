@@ -21,12 +21,13 @@ object PortfolioBackup {
     data class BackupInfo(val databaseVersion: Int, val databaseBytes: Long)
 
     fun export(context: Context, destination: Uri): BackupInfo {
-        val database = PortfolioDatabase.getInstance(context)
         val tempDb = File.createTempFile("mycapital-backup-", ".db", context.cacheDir)
         val tempArchive = File.createTempFile("mycapital-backup-", ".zip", context.cacheDir)
         val manifest = File.createTempFile("mycapital-manifest-", ".txt", context.cacheDir)
         try {
-            val version = createConsistentSnapshot(database, tempDb)
+            val version = PortfolioDatabase.withBackupSnapshot {
+                createConsistentSnapshot(PortfolioDatabase.getInstance(context), tempDb)
+            }
             val zip = ZipFile(tempArchive)
             try {
                 manifest.writeText(
