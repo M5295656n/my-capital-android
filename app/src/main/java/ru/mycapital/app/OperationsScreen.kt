@@ -17,7 +17,7 @@ import ru.mycapital.app.data.OperationEntity
 import ru.mycapital.app.data.BrokerAccountEntity
 
 internal fun sortOperationsChronologically(operations: List<OperationEntity>): List<OperationEntity> =
-    operations.sortedWith(compareByDescending<OperationEntity> { it.operationDate }.thenByDescending { it.id })
+    operations.sortedWith(compareBy<OperationEntity> { it.operationDate }.thenBy { it.id })
 
 private fun operationMoney(value: Double): String =
     String.format(java.util.Locale("ru", "RU"), "%,.2f", value)
