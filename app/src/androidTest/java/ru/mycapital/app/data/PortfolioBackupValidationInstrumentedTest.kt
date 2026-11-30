@@ -6,14 +6,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PortfolioBackupValidationInstrumentedTest {
     @Test
-    fun acceptsCurrentRoomSchemaAndRejectsOlderSchema() {
+    fun acceptsCurrentAndSupportedOlderRoomSchemas() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val file = File(context.cacheDir, "portfolio-backup-version-test.db")
         file.delete()
@@ -35,14 +34,16 @@ class PortfolioBackupValidationInstrumentedTest {
                 SQLiteDatabase.OPEN_READWRITE
             )
             try {
+                // Version 15 is within the supported 14..20 migration range.
                 legacy.version = PORTFOLIO_DATABASE_VERSION - 5
             } finally {
                 legacy.close()
             }
 
-            assertThrows(IllegalStateException::class.java) {
+            assertEquals(
+                PORTFOLIO_DATABASE_VERSION - 5,
                 PortfolioBackup.validateDatabase(file)
-            }
+            )
         } finally {
             file.delete()
         }
