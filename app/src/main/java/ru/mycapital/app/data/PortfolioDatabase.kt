@@ -166,15 +166,37 @@ abstract class PortfolioDatabase : RoomDatabase() {
         }
 
         @Volatile private var INSTANCE: PortfolioDatabase? = null
+        @Volatile private var restoreInProgress: Boolean = false
+
+        /**
+         * Prevents another Room singleton from opening while the database file is replaced.
+         * The caller must always pair this with endRestore(), including failure paths.
+         */
+        @Synchronized
+        fun beginRestore(): PortfolioDatabase {
+            check(!restoreInProgress) { "Восстановление базы данных уже выполняется." }
+            val database = requireNotNull(INSTANCE) { "База данных ещё не открыта." }
+            restoreInProgress = true
+            return database
+        }
 
         @Synchronized
         fun closeForRestore() {
-            INSTANCE?.close()
+            val database = INSTANCE
             INSTANCE = null
+            database?.close()
+        }
+
+        @Synchronized
+        fun endRestore() {
+            restoreInProgress = false
         }
 
         fun getInstance(context: Context): PortfolioDatabase =
-            INSTANCE ?: synchronized(this) {
+            synchronized(this) {
+                check(!restoreInProgress) {
+                    "База данных временно недоступна: выполняется восстановление."
+                }
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     PortfolioDatabase::class.java,
