@@ -53,7 +53,7 @@ object PortfolioBackup {
 
     internal fun createConsistentSnapshot(database: PortfolioDatabase, destination: File): Int {
         val liveDatabase = database.openHelper.writableDatabase
-        val sqliteVersion = liveDatabase.rawQuery("SELECT sqlite_version()", null).use { cursor ->
+        val sqliteVersion = liveDatabase.query("SELECT sqlite_version()").use { cursor ->
             check(cursor.moveToFirst()) { "Не удалось определить версию SQLite." }
             cursor.getString(0)
         }
