@@ -102,6 +102,9 @@ interface PortfolioDao {
     @Query("SELECT * FROM operations WHERE sourceKey = :sourceKey LIMIT 1")
     suspend fun getOperationBySourceKey(sourceKey: String): OperationEntity?
 
+    @Query("DELETE FROM operations WHERE id = :operationId")
+    suspend fun deleteOperationById(operationId: Long)
+
     @Query("UPDATE operations SET operationDate = :operationDate, settlementDate = :settlementDate WHERE sourceKey = :sourceKey")
     suspend fun updateOperationTimestamps(sourceKey: String, operationDate: Long, settlementDate: Long)
 
