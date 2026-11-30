@@ -476,4 +476,36 @@ class PortfolioMarketHistoryTest {
         assertEquals(100.0, result.points[1].nav, 0.000001)
     }
 
+
+    @Test
+    fun dividendsIncreaseNavAsInvestmentIncomeNotExternalContribution() = kotlinx.coroutines.runBlocking {
+        val purchaseDate = LocalDate.parse("2026-06-01")
+        val dividendDate = LocalDate.parse("2026-06-02")
+        val result = buildPortfolioMarketHistory(
+            assets = listOf(AssetEntity(
+                id = 5L, ticker = "SBER", name = "Сбербанк", assetType = "Акция",
+                quantity = 2.0, averagePrice = 100.0, currentPrice = 105.0
+            )),
+            operations = listOf(
+                operation(40, "Пополнение", "2026-05-31", 1.0, 500.0, ticker = "RUB"),
+                operation(41, "Покупка", "2026-06-01", 2.0, 100.0),
+                operation(42, "Дивиденд", "2026-06-02", 1.0, 20.0)
+            ),
+            currentCash = 320.0,
+            range = PortfolioHistoryRange.ALL,
+            throughDate = dividendDate
+        ) { _, _, _, _ ->
+            listOf(
+                MoexDailyClose(purchaseDate, 100.0),
+                MoexDailyClose(dividendDate, 105.0)
+            )
+        }
+
+        assertEquals(2, result.points.size)
+        assertEquals(500.0, result.points[0].totalValue, 0.000001)
+        assertEquals(530.0, result.points[1].totalValue, 0.000001)
+        assertEquals(500.0, result.points[1].investedCapital, 0.000001)
+        assertEquals(106.0, result.points[1].nav, 0.000001)
+    }
+
 }
