@@ -23,11 +23,16 @@ class PortfolioBackupSnapshotInstrumentedTest {
         val snapshot = File.createTempFile("mycapital-previous-version-", ".db", context.cacheDir)
         try {
             PortfolioBackup.createConsistentSnapshot(database, snapshot)
-            SQLiteDatabase.openDatabase(
+            val previousVersionCopy = SQLiteDatabase.openDatabase(
                 snapshot.absolutePath,
                 null,
                 SQLiteDatabase.OPEN_READWRITE
-            ).use { it.version = PORTFOLIO_DATABASE_VERSION - 1 }
+            )
+            try {
+                previousVersionCopy.version = PORTFOLIO_DATABASE_VERSION - 1
+            } finally {
+                previousVersionCopy.close()
+            }
 
             assertEquals(PORTFOLIO_DATABASE_VERSION - 1, PortfolioBackup.validateDatabase(snapshot))
         } finally {
