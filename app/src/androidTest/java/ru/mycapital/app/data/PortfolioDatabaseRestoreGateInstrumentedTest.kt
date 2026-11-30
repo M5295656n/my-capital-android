@@ -2,44 +2,56 @@ package ru.mycapital.app.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
 
-/**
- * Verifies the database lifecycle used by the existing restore flow.
- *
- * The current implementation exposes closeForRestore(); it does not implement
- * a separate begin/end restore gate.
- */
+@RunWith(AndroidJUnit4::class)
 class PortfolioDatabaseRestoreGateInstrumentedTest {
     private lateinit var context: Context
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        PortfolioDatabase.endRestore()
         PortfolioDatabase.closeForRestore()
         context.deleteDatabase("my_capital.db")
     }
 
     @After
     fun tearDown() {
+        PortfolioDatabase.endRestore()
         PortfolioDatabase.closeForRestore()
         context.deleteDatabase("my_capital.db")
     }
 
     @Test
-    fun closesDatabaseBeforeRestoreAndAllowsReopenAfterward() {
+    fun blocksNewRoomInstanceUntilRestoreFinishes() {
         val original = PortfolioDatabase.getInstance(context)
         original.openHelper.writableDatabase
 
-        PortfolioDatabase.closeForRestore()
+        assertSame(original, PortfolioDatabase.beginRestore())
+        assertThrows(IllegalStateException::class.java) {
+            PortfolioDatabase.beginRestore()
+        }
+        assertThrows(IllegalStateException::class.java) {
+            PortfolioDatabase.getInstance(context)
+        }
 
+        PortfolioDatabase.closeForRestore()
+        assertThrows(IllegalStateException::class.java) {
+            PortfolioDatabase.getInstance(context)
+        }
+
+        PortfolioDatabase.endRestore()
         val reopened = PortfolioDatabase.getInstance(context)
         assertNotNull(reopened)
-        assertNotSame(original, reopened)
+        original.close()
         reopened.openHelper.writableDatabase
     }
 }
