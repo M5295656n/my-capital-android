@@ -3,6 +3,7 @@ package ru.mycapital.app.data
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import androidx.room.Room
 import net.lingala.zip4j.ZipFile
 import net.lingala.zip4j.model.ZipParameters
 import net.lingala.zip4j.model.enums.CompressionMethod
@@ -156,6 +157,13 @@ object PortfolioBackup {
             var rollbackReady = false
             var candidateInstalled = false
             try {
+                // Preflight Room migrations on a separate candidate before touching the live database.
+                tempDb.copyTo(candidate, overwrite = true)
+                val preparedVersion = migrateCandidateDatabase(context, candidate)
+                check(preparedVersion == PORTFOLIO_DATABASE_VERSION) {
+                    "Не удалось подготовить базу к текущей версии приложения."
+                }
+
                 // Initialize the singleton if restore is invoked before the first screen opens it.
                 val currentDatabase = PortfolioDatabase.getInstance(context)
                 check(PortfolioDatabase.beginRestore() === currentDatabase) {
@@ -182,8 +190,6 @@ object PortfolioBackup {
                     rollbackReady = true
                 }
 
-                tempDb.copyTo(candidate, overwrite = true)
-                validateDatabase(candidate)
                 java.nio.file.Files.move(
                     candidate.toPath(),
                     target.toPath(),
@@ -228,6 +234,28 @@ object PortfolioBackup {
             archive.delete()
             extractDir.deleteRecursively()
         }
+    }
+
+    internal fun migrateCandidateDatabase(context: Context, candidate: File): Int {
+        val database = Room.databaseBuilder(
+            context.applicationContext,
+            PortfolioDatabase::class.java,
+            candidate.name
+        ).addMigrations(
+            PortfolioDatabase.MIGRATION_14_15,
+            PortfolioDatabase.MIGRATION_15_16,
+            PortfolioDatabase.MIGRATION_16_17,
+            PortfolioDatabase.MIGRATION_17_18,
+            PortfolioDatabase.MIGRATION_18_19,
+            PortfolioDatabase.MIGRATION_19_20
+        ).build()
+        try {
+            database.openHelper.writableDatabase
+        } finally {
+            database.close()
+        }
+        removeDatabaseSidecars(candidate)
+        return validateDatabase(candidate)
     }
 
     private fun removeDatabaseSidecars(databaseFile: File) {
