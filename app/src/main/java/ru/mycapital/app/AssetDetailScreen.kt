@@ -66,6 +66,7 @@ import ru.mycapital.app.data.PortfolioSnapshotWorker
 import java.util.concurrent.TimeUnit
 import java.time.YearMonth
 import ru.mycapital.app.data.AssetEntity
+import ru.mycapital.app.data.belongsToAsset
 import ru.mycapital.app.data.MoexSecurityHistoryClient
 import ru.mycapital.app.data.MoexDailyClose
 import ru.mycapital.app.calculatePortfolioAllocation
@@ -94,15 +95,15 @@ internal fun AssetDetailScreen(
     var candles by remember { mutableStateOf<List<MoexDailyClose>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val assetOperations = remember(asset.id, asset.ticker, operations) {
-        operations.filter { it.assetId == asset.id || it.ticker.equals(asset.ticker, true) }
+    val assetOperations = remember(asset.id, allAssets, operations) {
+        operations.filter { belongsToAsset(asset, allAssets, it.assetId, it.ticker) }
     }
     val trades = remember(asset.id, asset.ticker, assetOperations) {
         assetOperations.filter { it.operationType == "Покупка" || it.operationType == "Продажа" }
             .sortedBy { it.operationDate }
     }
-    val assetPayouts = remember(asset.id, asset.ticker, payouts) {
-        payouts.filter { it.assetId == asset.id || it.ticker.equals(asset.ticker, true) }
+    val assetPayouts = remember(asset.id, allAssets, payouts) {
+        payouts.filter { belongsToAsset(asset, allAssets, it.assetId, it.ticker) }
     }
      val firstTradeDate = trades.firstOrNull()?.operationDate?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
     LaunchedEffect(asset.ticker, asset.assetType, period, firstTradeDate) {
