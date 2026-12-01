@@ -209,7 +209,7 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
 
         assertFalse(result.reconciliation.snapshotApplied)
         val importedDeposit = dao.observeOperations().first().single()
-        assertEquals(newerSnapshotImportedAt, importedDeposit.importedAt)
+        assertEquals(newerSnapshotImportedAt, importedDeposit.externalFlowAttributionAt)
         val latestSnapshot = dao.getLatestPortfolioSnapshot()!!
         assertEquals("2026-12-01", latestSnapshot.dateKey)
         assertEquals(50.0, latestSnapshot.externalFlow, 0.000001)
