@@ -61,9 +61,8 @@ internal fun AccountsScreen(
                 val positionValue = positions.sumOf { row ->
                     row.quantity * (assetsByTicker[row.ticker.uppercase()]?.currentPrice ?: 0.0)
                 }
-                val accountTradePrefix = "SBER:${account.accountId}:TRADE:"
-                val accountPayoutPrefix = "SBER:${account.accountId}:PAYOUT:"
-                val accountOperations = operations.filter { it.sourceKey?.startsWith(accountTradePrefix) == true }
+                val accountOperations = operations.filter { historyAccountId(it) == account.accountId &&
+                    (it.operationType == "Покупка" || it.operationType == "Продажа") }
                 val realized = calculateRealizedTradingResult(accountOperations)
                 val openPositionResult = calculateAccountOpenPositionResult(
                     operations = accountOperations,
@@ -73,7 +72,7 @@ internal fun AccountsScreen(
                     }
                 )
                 val receivedPayouts = payouts.filter {
-                    it.sourceKey?.startsWith(accountPayoutPrefix) == true && it.status == "RECEIVED"
+                    historyAccountId(it.sourceKey) == account.accountId && it.status == "RECEIVED"
                 }
                 val receivedPayoutIncome = receivedPayouts.sumOf {
                     it.reportedNetAmount ?: (it.totalAmount - it.taxAmount)
@@ -162,6 +161,53 @@ internal fun AccountsScreen(
                         }
                         Text("Идентификатор договора: ••••" + account.accountId.takeLast(4), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+        }
+        item {
+            val unassignedOperations = operations.filter { historyAccountId(it) == null }
+            val legacyImportedCount = unassignedOperations.count { it.sourceKey?.startsWith("SBER:", ignoreCase = true) == true }
+            val manualOrOtherCount = unassignedOperations.size - legacyImportedCount
+            val unassignedReceivedPayouts = payouts.filter {
+                historyAccountId(it.sourceKey) == null && it.status == "RECEIVED"
+            }
+            val unassignedPayoutTotal = unassignedReceivedPayouts.sumOf {
+                it.reportedNetAmount ?: (it.totalAmount - it.taxAmount)
+            }
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("История без привязки к счёту", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Эти записи не удалось достоверно отнести к конкретному договору. Они не включены в результаты отдельных счетов.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Всего операций")
+                        Text(unassignedOperations.size.toString(), fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Старые импортированные")
+                        Text(legacyImportedCount.toString(), fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Ручные и прочие")
+                        Text(manualOrOtherCount.toString(), fontWeight = FontWeight.SemiBold)
+                    }
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Полученные выплаты")
+                        Text(unassignedReceivedPayouts.size.toString(), fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Сумма полученных выплат")
+                        Text(formatMoney(unassignedPayoutTotal) + " ₽", fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        "Неизвестный счёт не назначается автоматически. Просмотрите эти записи в разделах «Операции» и «Выплаты» → «Без привязки к счёту».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

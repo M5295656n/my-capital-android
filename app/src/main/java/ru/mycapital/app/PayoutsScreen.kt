@@ -57,7 +57,8 @@ internal fun PayoutsScreen(
     var expandedPayoutId by remember { mutableStateOf<Long?>(null) }
     val visiblePayouts = remember(payouts, selectedAccountId, accountAssets, assets) {
         payouts.filter { payout ->
-            shouldShowPayoutForCurrentHoldings(
+            payoutMatchesHistoryAccount(payout, selectedAccountId) &&
+                shouldShowPayoutForCurrentHoldings(
                 payout = payout,
                 assets = assets,
                 accountAssets = accountAssets,

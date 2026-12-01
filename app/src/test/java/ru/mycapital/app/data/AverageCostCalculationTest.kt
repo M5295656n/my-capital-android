@@ -50,9 +50,9 @@ class AverageCostCalculationTest {
     @Test
     fun fifoCostBasisDoesNotCrossBrokerAccounts() {
         val operations = listOf(
-            operation("Покупка", 1.0, 100.0, 0.0, 1L, id = 1L, accountId = "ACCOUNT-A"),
-            operation("Покупка", 1.0, 200.0, 0.0, 2L, id = 2L, accountId = "ACCOUNT-B"),
-            operation("Продажа", 1.0, 150.0, 0.0, 3L, id = 3L, accountId = "ACCOUNT-B")
+            operation("Покупка", 1.0, 100.0, 0.0, 1L, id = 1L, accountId = "ACCOUNT-A", sourceKey = "SBER:ACCOUNT-A:TRADE:1"),
+            operation("Покупка", 1.0, 200.0, 0.0, 2L, id = 2L, accountId = "ACCOUNT-B", sourceKey = "SBER:ACCOUNT-B:TRADE:2"),
+            operation("Продажа", 1.0, 150.0, 0.0, 3L, id = 3L, accountId = "ACCOUNT-B", sourceKey = "SBER:ACCOUNT-B:TRADE:3")
         )
 
         assertEquals(100.0, calculateAverageCostFromCompleteHistory(operations, 1.0)!!, 0.000001)
@@ -74,7 +74,8 @@ class AverageCostCalculationTest {
         commission: Double,
         date: Long,
         id: Long = 0L,
-        accountId: String? = null
+        accountId: String? = null,
+        sourceKey: String? = null
     ) = OperationEntity(
         id = id,
         assetId = 1L,
@@ -84,6 +85,7 @@ class AverageCostCalculationTest {
         price = price,
         commission = commission,
         operationDate = date,
-        accountId = accountId
+        accountId = accountId,
+        sourceKey = sourceKey
     )
 }

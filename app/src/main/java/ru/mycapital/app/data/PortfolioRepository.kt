@@ -1,6 +1,7 @@
 package ru.mycapital.app.data
 
 import androidx.room.withTransaction
+import ru.mycapital.app.fifoTradeBookId
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.Locale
@@ -90,18 +91,10 @@ internal fun calculateAverageCostFromCompleteHistory(
     val epsilon = 0.0000001
     if (!expectedQuantity.isFinite() || expectedQuantity < 0.0) return null
 
-    data class BookKey(val accountId: String?, val ticker: String)
+    data class BookKey(val bookId: String, val ticker: String)
     data class Lot(var quantity: Double, val unitCost: Double)
     val lotsByBook = mutableMapOf<BookKey, ArrayDeque<Lot>>()
 
-    fun accountId(operation: OperationEntity): String? {
-        operation.accountId?.takeIf { it.isNotBlank() }?.let { return it }
-        val parts = operation.sourceKey?.split(':', limit = 3) ?: return null
-        if (parts.size < 3 || parts[0] != "SBER") return null
-        return parts[1].takeIf {
-            it.isNotBlank() && it.uppercase(java.util.Locale.ROOT) !in setOf("TRADE", "CASH", "PAYOUT")
-        }
-    }
 
     operations.sortedWith(compareBy<OperationEntity> { it.operationDate }.thenBy { it.id })
         .forEach { operation ->
@@ -115,7 +108,7 @@ internal fun calculateAverageCostFromCompleteHistory(
                 !commission.isFinite() || commission < 0.0
             ) return null
 
-            val lots = lotsByBook.getOrPut(BookKey(accountId(operation), ticker)) { ArrayDeque() }
+            val lots = lotsByBook.getOrPut(BookKey(fifoTradeBookId(operation), ticker)) { ArrayDeque() }
             if (operation.operationType == "Покупка") {
                 val grossCost = quantity * price
                 val totalCost = grossCost + commission
@@ -407,8 +400,13 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     // was introduced. Never promote an unscoped parser key: it could
                     // belong to an identical row from another brokerage account.
                     val payoutSourceKey = "SBER:${report.accountId}:PAYOUT:$scopedFlowKey"
-                    val scopedPayout = dao.getPayoutBySourceKey(payoutSourceKey)
-                    if (scopedPayout == null) {
+                    // Older app builds could persist payout rows with the parser's
+                    // unscoped key. Treat both historical forms as already imported;
+                    // do not manufacture a second payout when re-reading an old report.
+                    val legacyPayoutKeys = listOf(flow.rowKey, "SBER:PAYOUT:$scopedFlowKey")
+                    val existingPayout = dao.getPayoutBySourceKey(payoutSourceKey)
+                        ?: legacyPayoutKeys.firstNotNullOfOrNull { dao.getPayoutBySourceKey(it) }
+                    if (existingPayout == null) {
                         val receivedAt = flow.date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
                         val payoutAssetId = ticker?.let { symbol -> assetsByTicker[symbol.uppercase()]?.id }
                         val payoutId = dao.insertPayout(

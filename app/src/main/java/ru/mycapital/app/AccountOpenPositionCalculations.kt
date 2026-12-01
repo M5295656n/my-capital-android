@@ -19,13 +19,14 @@ internal fun calculateAccountOpenPositionResult(
     actualQuantities: Map<String, Double>,
     currentPrices: Map<String, Double>
 ): AccountOpenPositionResult {
-    data class Lot(var quantity: Double, val unitCost: Double)
-    val lotsByTicker = mutableMapOf<String, ArrayDeque<Lot>>()
+    data class BookKey(val bookId: String, val ticker: String)
+    data class Lot(var quantity: Double, val unitCost: Double, val operationDate: Long, val operationId: Long)
+    val lotsByBook = mutableMapOf<BookKey, ArrayDeque<Lot>>()
     var unmatchedSales = 0.0
 
     operations.asSequence()
         .filter { it.operationType == "Покупка" || it.operationType == "Продажа" }
-        .sortedBy { it.operationDate }
+        .sortedWith(compareBy<OperationEntity> { it.operationDate }.thenBy { it.id })
         .forEach { operation ->
             val ticker = operation.ticker?.trim()?.uppercase().orEmpty()
             if (ticker.isBlank() || !operation.quantity.isFinite() || operation.quantity <= 0.0 ||
@@ -33,12 +34,14 @@ internal fun calculateAccountOpenPositionResult(
                 !operation.commission.isFinite() || operation.commission < 0.0
             ) return@forEach
 
-            val lots = lotsByTicker.getOrPut(ticker) { ArrayDeque() }
+            val lots = lotsByBook.getOrPut(BookKey(fifoTradeBookId(operation), ticker)) { ArrayDeque() }
             if (operation.operationType == "Покупка") {
                 lots.addLast(
                     Lot(
                         quantity = operation.quantity,
-                        unitCost = (operation.quantity * operation.price + operation.commission) / operation.quantity
+                        unitCost = (operation.quantity * operation.price + operation.commission) / operation.quantity,
+                        operationDate = operation.operationDate,
+                        operationId = operation.id
                     )
                 )
             } else {
@@ -57,7 +60,13 @@ internal fun calculateAccountOpenPositionResult(
     var costBasis = 0.0
     var marketValue = 0.0
     var quantityGap = 0.0
-    lotsByTicker.forEach { (ticker, lots) ->
+    val tickers = (lotsByBook.keys.map { it.ticker } + actualQuantities.keys.map { it.uppercase() }).toSet()
+    tickers.forEach { ticker ->
+        // The broker snapshot is an aggregate across accounts/books. Apply it once
+        // per ticker, never once per FIFO book, while preserving lot isolation for sales.
+        val lots = lotsByBook.filterKeys { it.ticker == ticker }
+            .values.flatten()
+            .sortedWith(compareBy<Lot> { it.operationDate }.thenBy { it.operationId })
         val knownQuantity = lots.sumOf { it.quantity }
         val actualQuantity = (actualQuantities[ticker] ?: 0.0).coerceAtLeast(0.0)
         val valuedQuantity = minOf(knownQuantity, actualQuantity)
@@ -71,9 +80,6 @@ internal fun calculateAccountOpenPositionResult(
         }
         marketValue += valuedQuantity * (currentPrices[ticker] ?: 0.0).coerceAtLeast(0.0)
         quantityGap += kotlin.math.abs(actualQuantity - knownQuantity)
-    }
-    actualQuantities.forEach { (ticker, quantity) ->
-        if (ticker.uppercase() !in lotsByTicker) quantityGap += quantity.coerceAtLeast(0.0)
     }
 
     val profit = marketValue - costBasis

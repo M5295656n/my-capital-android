@@ -20,3 +20,25 @@ internal fun historyAccountId(sourceKey: String?): String? {
     if (secondSegment.uppercase() in setOf("TRADE", "CASH", "PAYOUT")) return null
     return secondSegment.takeIf { it.isNotBlank() }
 }
+
+/**
+ * Stable FIFO namespace for every trade origin. Legacy broker imports that predate
+ * account-scoped keys stay isolated from manually entered trades; their account
+ * remains unknown and is never guessed from ticker or date.
+ */
+internal fun fifoTradeBookId(operation: OperationEntity): String {
+    val sourceKey = operation.sourceKey?.takeIf { it.isNotBlank() }
+    // A legacy Sber key has no reliable agreement ID, even if a later migration
+    // populated accountId. Keep it in the legacy-import book rather than guessing.
+    if (sourceKey?.startsWith("SBER:", ignoreCase = true) == true) {
+        return brokerAccountIdFromTradeSourceKey(sourceKey)?.let { "ACCOUNT:$it" }
+            ?: "LEGACY_IMPORTED"
+    }
+    // An account ID alone does not prove broker provenance: a manual trade must
+    // never join imported FIFO lots merely because it carries account metadata.
+    return if (sourceKey != null && !operation.accountId.isNullOrBlank()) {
+        "ACCOUNT:${operation.accountId}"
+    } else {
+        "MANUAL"
+    }
+}

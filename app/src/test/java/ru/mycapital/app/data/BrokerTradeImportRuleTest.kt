@@ -3,6 +3,7 @@ package ru.mycapital.app.data
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import java.time.LocalDate
 import org.junit.Test
 
@@ -45,4 +46,24 @@ class BrokerTradeImportRuleTest {
         assertFalse(isImportableBrokerTrade(""))
         assertFalse(isImportableBrokerTrade("UNKNOWN"))
     }
+
+    @Test
+    fun averageCostDoesNotConsumeLegacyImportedLotsWithManualSales() {
+        val result = calculateAverageCostFromCompleteHistory(
+            listOf(
+                OperationEntity(
+                    assetId = null, operationType = "Покупка", ticker = "SBER",
+                    quantity = 2.0, price = 100.0, operationDate = 1L,
+                    sourceKey = "SBER:123456"
+                ),
+                OperationEntity(
+                    assetId = null, operationType = "Продажа", ticker = "SBER",
+                    quantity = 1.0, price = 150.0, operationDate = 2L
+                )
+            ),
+            expectedQuantity = 1.0
+        )
+        assertNull(result)
+    }
+
 }

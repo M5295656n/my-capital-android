@@ -84,4 +84,20 @@ class SaleLotResultsTest {
         operationDate = date,
         sourceKey = sourceKey
     )
+
+    @Test
+    fun legacyImportedPurchaseDoesNotMatchManualSale() {
+        val results = calculateSaleLotResults(
+            listOf(
+                OperationEntity(id = 1L, assetId = null, operationType = "Покупка", ticker = "SBER",
+                    quantity = 1.0, price = 100.0, operationDate = 1L, sourceKey = "SBER:123456"),
+                OperationEntity(id = 2L, assetId = null, operationType = "Продажа", ticker = "SBER",
+                    quantity = 1.0, price = 150.0, operationDate = 2L)
+            )
+        )
+        assertEquals(1, results.size)
+        assertEquals(0.0, results.single().matchedQuantity, 0.000001)
+        assertEquals(1.0, results.single().unmatchedQuantity, 0.000001)
+    }
+
 }

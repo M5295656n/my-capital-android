@@ -182,4 +182,50 @@ class RealizedTradingCalculationsTest {
         assertEquals(50.0, results[1].profit, 0.000001)
     }
 
+
+    @Test
+    fun legacyImportedTradesNeverMatchManualTrades() {
+        val result = calculateRealizedTradingResult(
+            listOf(
+                trade("Покупка", 1.0, 100.0, date = 1L),
+                trade("Продажа", 1.0, 150.0, date = 2L, sourceKey = "SBER:123456")
+            )
+        )
+        assertEquals(0.0, result.profit, 0.000001)
+        assertEquals(1.0, result.unmatchedQuantity, 0.000001)
+    }
+
+    @Test
+    fun legacyImportedTradeKeysStayInOneLegacyBook() {
+        val result = calculateRealizedTradingResult(
+            listOf(
+                trade("Покупка", 1.0, 100.0, date = 1L, sourceKey = "SBER:123456"),
+                trade("Продажа", 1.0, 150.0, date = 2L, sourceKey = "SBER:TRADE:654321")
+            )
+        )
+        assertEquals(50.0, result.profit, 0.000001)
+        assertEquals(0.0, result.unmatchedQuantity, 0.000001)
+    }
+
+
+    @Test
+    fun manualTradeWithAccountMetadataDoesNotJoinImportedFifoBook() {
+        val result = calculateRealizedTradingResult(
+            listOf(
+                OperationEntity(
+                    id = 1L, assetId = null, operationType = "Покупка", ticker = "SBER",
+                    quantity = 1.0, price = 100.0, operationDate = 1L,
+                    sourceKey = "SBER:ACCOUNT-A:TRADE:buy-1", accountId = "ACCOUNT-A"
+                ),
+                OperationEntity(
+                    id = 2L, assetId = null, operationType = "Продажа", ticker = "SBER",
+                    quantity = 1.0, price = 150.0, operationDate = 2L,
+                    accountId = "ACCOUNT-A"
+                )
+            )
+        )
+        assertEquals(0.0, result.profit, 0.000001)
+        assertEquals(1.0, result.unmatchedQuantity, 0.000001)
+    }
+
 }
