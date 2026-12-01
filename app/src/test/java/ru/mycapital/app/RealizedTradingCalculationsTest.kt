@@ -182,4 +182,29 @@ class RealizedTradingCalculationsTest {
         assertEquals(50.0, results[1].profit, 0.000001)
     }
 
+
+    @Test
+    fun legacyImportedTradesNeverMatchManualTrades() {
+        val result = calculateRealizedTradingResult(
+            listOf(
+                trade("Покупка", 1.0, 100.0, date = 1L),
+                trade("Продажа", 1.0, 150.0, date = 2L, sourceKey = "SBER:123456")
+            )
+        )
+        assertEquals(0.0, result.profit, 0.000001)
+        assertEquals(1.0, result.unmatchedQuantity, 0.000001)
+    }
+
+    @Test
+    fun legacyImportedTradeKeysStayInOneLegacyBook() {
+        val result = calculateRealizedTradingResult(
+            listOf(
+                trade("Покупка", 1.0, 100.0, date = 1L, sourceKey = "SBER:123456"),
+                trade("Продажа", 1.0, 150.0, date = 2L, sourceKey = "SBER:TRADE:654321")
+            )
+        )
+        assertEquals(50.0, result.profit, 0.000001)
+        assertEquals(0.0, result.unmatchedQuantity, 0.000001)
+    }
+
 }
