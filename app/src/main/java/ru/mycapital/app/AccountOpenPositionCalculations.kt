@@ -20,7 +20,7 @@ internal fun calculateAccountOpenPositionResult(
     currentPrices: Map<String, Double>
 ): AccountOpenPositionResult {
     data class BookKey(val bookId: String, val ticker: String)
-    data class Lot(var quantity: Double, val unitCost: Double)
+    data class Lot(var quantity: Double, val unitCost: Double, val operationDate: Long, val operationId: Long)
     val lotsByBook = mutableMapOf<BookKey, ArrayDeque<Lot>>()
     var unmatchedSales = 0.0
 
@@ -39,7 +39,9 @@ internal fun calculateAccountOpenPositionResult(
                 lots.addLast(
                     Lot(
                         quantity = operation.quantity,
-                        unitCost = (operation.quantity * operation.price + operation.commission) / operation.quantity
+                        unitCost = (operation.quantity * operation.price + operation.commission) / operation.quantity,
+                        operationDate = operation.operationDate,
+                        operationId = operation.id
                     )
                 )
             } else {
@@ -64,7 +66,7 @@ internal fun calculateAccountOpenPositionResult(
         // per ticker, never once per FIFO book, while preserving lot isolation for sales.
         val lots = lotsByBook.filterKeys { it.ticker == ticker }
             .values.flatten()
-            .sortedBy { it.unitCost }
+            .sortedWith(compareBy<Lot> { it.operationDate }.thenBy { it.operationId })
         val knownQuantity = lots.sumOf { it.quantity }
         val actualQuantity = (actualQuantities[ticker] ?: 0.0).coerceAtLeast(0.0)
         val valuedQuantity = minOf(knownQuantity, actualQuantity)
