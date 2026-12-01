@@ -74,6 +74,15 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
         // Historical ledger rows are still imported from the older report.
         assertEquals(1, olderResult.history.imported)
         assertEquals(1, dao.observeOperations().first().size)
+        // The stale report did not change the live snapshot, so its historical
+        // deposit must not be reclassified as a new external flow today.
+        val importedOldDeposit = dao.observeOperations().first().single()
+        assertEquals(null, importedOldDeposit.importedAt)
+        val novemberSnapshotAt = LocalDate.parse("2026-11-01")
+            .atStartOfDay()
+            .toInstant(ZoneOffset.UTC)
+            .toEpochMilli()
+        assertTrue(dao.getExternalFlowsSince(novemberSnapshotAt).isEmpty())
         // The latest known report period remains the November statement.
         assertEquals(
             listOf("2026-11-30"),
