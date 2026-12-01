@@ -581,10 +581,14 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     accountId = report.accountId
                 )
                 val settlementTimestamp = trade.settlementDate.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+                val scopedDuplicate = dao.getOperationBySourceKey(scopedSourceKey)
                 val legacyDuplicate = dao.getOperationBySourceKey(trade.sourceKey)
                 val legacyDuplicateMatchesAccount = legacyDuplicate != null &&
                     (legacyDuplicate.accountId == null || legacyDuplicate.accountId == report.accountId)
-                if (legacyDuplicateMatchesAccount) {
+                if (scopedDuplicate != null) {
+                    dao.updateOperationTimestamps(scopedSourceKey, brokerTradeTimestamp(trade.tradeDate, trade.time), settlementTimestamp)
+                    duplicates++
+                } else if (legacyDuplicateMatchesAccount) {
                     // Upgrade older imports in place only when the old row is known
                     // to belong to this account (or has no account identity to disambiguate).
                     dao.updateOperationTimestamps(trade.sourceKey, brokerTradeTimestamp(trade.tradeDate, trade.time), settlementTimestamp)
