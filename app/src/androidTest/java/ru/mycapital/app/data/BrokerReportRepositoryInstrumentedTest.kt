@@ -201,6 +201,47 @@ class BrokerReportRepositoryInstrumentedTest {
     }
 
     @Test
+    fun legacyPayoutKeysPreventDuplicateWhenOldReportIsReimported() = runBlocking {
+        dao.insertPayout(
+            PayoutEntity(
+                assetId = null, ticker = "T", payoutType = "Дивиденд",
+                amountPerUnit = 0.0, quantity = 0.0, totalAmount = 0.0,
+                expectedDate = null, actualDate = 1_792_468_800_000L,
+                status = "RECEIVED", sourceKey = "SBER:PAYOUT:DIV:LEGACY",
+                reportedNetAmount = 8.40
+            )
+        )
+        dao.insertPayout(
+            PayoutEntity(
+                assetId = null, ticker = "YDEX", payoutType = "Дивиденд",
+                amountPerUnit = 0.0, quantity = 0.0, totalAmount = 0.0,
+                expectedDate = null, actualDate = 1_792_468_800_000L,
+                status = "RECEIVED", sourceKey = "DIV:LEGACY-ROW",
+                reportedNetAmount = 12.50
+            )
+        )
+        val result = repository.importBrokerReportHistory(
+            report(cashFlows = listOf(
+                BrokerReportCashFlow(
+                    LocalDate.parse("2026-10-20"),
+                    "Выплата дивидендов Т-Технологии. Налог удержан.",
+                    8.40, 0.0, "DIV:LEGACY", "T"
+                ),
+                BrokerReportCashFlow(
+                    LocalDate.parse("2026-10-21"),
+                    "Выплата дивидендов Яндекс. Налог удержан.",
+                    12.50, 0.0, "DIV:LEGACY-ROW", "YDEX"
+                )
+            ))
+        )
+
+        assertEquals(0, result.payoutsImported)
+        assertEquals(2, dao.observePayouts().first().size)
+        assertNotNull(dao.getPayoutBySourceKey("SBER:PAYOUT:DIV:LEGACY"))
+        assertNotNull(dao.getPayoutBySourceKey("DIV:LEGACY-ROW"))
+    }
+
+    @Test
     fun identicalPayoutRowsFromDifferentBrokerageAccountsRemainSeparate() = runBlocking {
         val samePayout = BrokerReportCashFlow(
             LocalDate.parse("2026-10-20"),
