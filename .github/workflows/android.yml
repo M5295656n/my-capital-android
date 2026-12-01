@@ -517,6 +517,12 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/my-capital-signing.jks
       - name: Run unit tests
         run: gradle testDebugUnitTest
+      - name: Upload Room schema snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-schema-v21
+          path: app/schemas/ru.mycapital.app.data.PortfolioDatabase/21.json
+          if-no-files-found: error
       - name: Build signed release APK
         env:
           ANDROID_KEYSTORE_PATH: my-capital-signing.jks
