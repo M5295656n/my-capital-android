@@ -57,7 +57,14 @@ internal fun PayoutsScreen(
     var expandedPayoutId by remember { mutableStateOf<Long?>(null) }
     val visiblePayouts = remember(payouts, selectedAccountId, accountAssets, assets) {
         payouts.filter { payout ->
-            shouldShowPayoutForCurrentHoldings(
+            val payoutAccountId = historyAccountId(payout.sourceKey)
+            val upcoming = payout.status.uppercase() in setOf("EXPECTED", "ANNOUNCED", "RECOMMENDED", "FORECAST")
+            val matchesAccount = when (selectedAccountId) {
+                ALL_HISTORY_ACCOUNTS -> true
+                UNASSIGNED_HISTORY_ACCOUNT -> payoutAccountId == null
+                else -> payoutAccountId == selectedAccountId || (payoutAccountId == null && upcoming)
+            }
+            matchesAccount && shouldShowPayoutForCurrentHoldings(
                 payout = payout,
                 assets = assets,
                 accountAssets = accountAssets,
