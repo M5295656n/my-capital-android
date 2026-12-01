@@ -207,4 +207,25 @@ class RealizedTradingCalculationsTest {
         assertEquals(0.0, result.unmatchedQuantity, 0.000001)
     }
 
+
+    @Test
+    fun manualTradeWithAccountMetadataDoesNotJoinImportedFifoBook() {
+        val result = calculateRealizedTradingResult(
+            listOf(
+                OperationEntity(
+                    id = 1L, assetId = null, operationType = "Покупка", ticker = "SBER",
+                    quantity = 1.0, price = 100.0, operationDate = 1L,
+                    sourceKey = "SBER:ACCOUNT-A:TRADE:buy-1", accountId = "ACCOUNT-A"
+                ),
+                OperationEntity(
+                    id = 2L, assetId = null, operationType = "Продажа", ticker = "SBER",
+                    quantity = 1.0, price = 150.0, operationDate = 2L,
+                    accountId = "ACCOUNT-A"
+                )
+            )
+        )
+        assertEquals(0.0, result.profit, 0.000001)
+        assertEquals(1.0, result.unmatchedQuantity, 0.000001)
+    }
+
 }
