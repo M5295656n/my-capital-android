@@ -113,4 +113,27 @@ class PayoutVisibilityTest {
             payout(status = "CUSTOM"), soldAsset, emptyList(), ALL_HISTORY_ACCOUNTS
         ))
     }
+
+    @Test
+    fun receivedPayoutsStayInTheirBrokerAccountOrUnassignedHistory() {
+        val scoped = payout(status = "RECEIVED", sourceKey = "SBER:ACCOUNT-A:PAYOUT:dividend-1")
+        val unassigned = payout(status = "RECEIVED", sourceKey = null)
+
+        assertTrue(payoutMatchesHistoryAccount(scoped, ALL_HISTORY_ACCOUNTS))
+        assertTrue(payoutMatchesHistoryAccount(scoped, "ACCOUNT-A"))
+        assertFalse(payoutMatchesHistoryAccount(scoped, "ACCOUNT-B"))
+        assertFalse(payoutMatchesHistoryAccount(scoped, UNASSIGNED_HISTORY_ACCOUNT))
+
+        assertTrue(payoutMatchesHistoryAccount(unassigned, ALL_HISTORY_ACCOUNTS))
+        assertTrue(payoutMatchesHistoryAccount(unassigned, UNASSIGNED_HISTORY_ACCOUNT))
+        assertFalse(payoutMatchesHistoryAccount(unassigned, "ACCOUNT-A"))
+    }
+
+    @Test
+    fun unassignedForecastCanStillBeShownForAccountThatHoldsTheAsset() {
+        val forecast = payout(status = "FORECAST", sourceKey = null)
+        assertTrue(payoutMatchesHistoryAccount(forecast, "ACCOUNT-A"))
+        assertTrue(payoutMatchesHistoryAccount(forecast, UNASSIGNED_HISTORY_ACCOUNT))
+    }
+
 }
