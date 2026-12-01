@@ -237,12 +237,12 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
             // Importing an old report is useful for missing ledger history, but its
             // closing balances must not overwrite a newer snapshot for this account.
             val openingDecision = recordBrokerCashOpeningIfNotOlder(report)
+            externalFlowAttributionTimestamp = openingDecision.externalFlowAttributionTimestamp
             if (!openingDecision.snapshotApplied) {
                 resultingCash = previousCash
                 return@withTransaction
             }
             snapshotApplied = true
-            externalFlowAttributionTimestamp = openingDecision.externalFlowAttributionTimestamp
 
             // Keep one absolute cash snapshot per brokerage agreement. The first
             // imported agreement establishes the baseline; additional agreements
