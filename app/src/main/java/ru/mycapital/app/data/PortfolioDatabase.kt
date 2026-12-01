@@ -169,7 +169,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
             override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
                 // Null keeps legacy/manual operations on their original operationDate timeline.
                 // New broker imports record their import time for late historical cash-flow attribution.
-                database.execSQL("ALTER TABLE operations ADD COLUMN importedAt INTEGER")
+                database.execSQL("ALTER TABLE operations ADD COLUMN externalFlowAttributionAt INTEGER")
             }
         }
 
