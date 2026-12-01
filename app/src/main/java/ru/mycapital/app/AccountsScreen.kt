@@ -17,6 +17,7 @@ import ru.mycapital.app.data.AssetEntity
 import ru.mycapital.app.data.BrokerAccountAssetEntity
 import ru.mycapital.app.data.BrokerAccountCashEntity
 import ru.mycapital.app.data.BrokerAccountEntity
+import ru.mycapital.app.data.normalizeAssetTicker
 import java.util.Locale
 
 @Composable
@@ -31,7 +32,11 @@ internal fun AccountsScreen(
     modifier: Modifier = Modifier
 ) {
     var editingAccount by remember { mutableStateOf<BrokerAccountEntity?>(null) }
-    val assetsByTicker = remember(assets) { assets.associateBy { it.ticker.uppercase() } }
+    val assetsByTicker = remember(assets) {
+        assets.groupBy { normalizeAssetTicker(it.ticker) }
+            .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
+            .toMap()
+    }
     val cashByAccount = remember(accountCash) { accountCash.associateBy { it.accountId } }
     val positionsByAccount = remember(accountAssets) { accountAssets.groupBy { it.accountId } }
 
@@ -59,16 +64,16 @@ internal fun AccountsScreen(
                 val positions = positionsByAccount[account.accountId].orEmpty()
                 val cash = cashByAccount[account.accountId]?.balance ?: 0.0
                 val positionValue = positions.sumOf { row ->
-                    row.quantity * (assetsByTicker[row.ticker.uppercase()]?.currentPrice ?: 0.0)
+                    row.quantity * (assetsByTicker[normalizeAssetTicker(row.ticker)]?.currentPrice ?: 0.0)
                 }
                 val accountOperations = operations.filter { historyAccountId(it) == account.accountId &&
                     (it.operationType == "Покупка" || it.operationType == "Продажа") }
                 val realized = calculateRealizedTradingResult(accountOperations)
                 val openPositionResult = calculateAccountOpenPositionResult(
                     operations = accountOperations,
-                    actualQuantities = positions.associate { it.ticker.uppercase() to it.quantity },
+                    actualQuantities = positions.associate { normalizeAssetTicker(it.ticker) to it.quantity },
                     currentPrices = positions.associate { row ->
-                        row.ticker.uppercase() to (assetsByTicker[row.ticker.uppercase()]?.currentPrice ?: 0.0)
+                        normalizeAssetTicker(row.ticker) to (assetsByTicker[normalizeAssetTicker(row.ticker)]?.currentPrice ?: 0.0)
                     }
                 )
                 val receivedPayouts = payouts.filter {
