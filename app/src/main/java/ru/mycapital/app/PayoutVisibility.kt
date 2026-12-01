@@ -54,3 +54,19 @@ internal fun shouldShowPayoutForCurrentHoldings(
         }
     }
 }
+
+/** Account filter for payout history. Unassigned received rows stay in the
+ * unassigned history; unscoped forecasts may still be shown for an account
+ * when that account currently holds the instrument. */
+internal fun payoutMatchesHistoryAccount(
+    payout: PayoutEntity,
+    selectedAccountId: String
+): Boolean {
+    val accountId = historyAccountId(payout.sourceKey)
+    val upcoming = payout.status.uppercase() in setOf("EXPECTED", "ANNOUNCED", "RECOMMENDED", "FORECAST")
+    return when (selectedAccountId) {
+        ALL_HISTORY_ACCOUNTS -> true
+        UNASSIGNED_HISTORY_ACCOUNT -> accountId == null
+        else -> accountId == selectedAccountId || (accountId == null && upcoming)
+    }
+}
