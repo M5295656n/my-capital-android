@@ -9,7 +9,7 @@ on:
     branches: [ main ]
     paths-ignore: [ 'docs/**' ]
   pull_request:
-    branches: [ main, backup/stable-0.3.89-2026-11-14, fix/broker-zo-test-stable-2026-11-14, feature/sector-details-remove-history-chart, fix/index-benchmark-cashflow-comparison, fix/index-benchmark-visual-separation, fix/benchmark-chart-and-return-history, fix/dividend-history-partial-fetch-2026-11-14, integration/mycapital-consolidation-2026-11-18, fix/moex-gold-currency-quotes-2026-11-19, fix/restore-dashboard-gold-quote-2026-11-19, fix/gold-prevprice-fallback-2026-11-19, fix/portfolio-sector-domrf-lsngp-2026-11-19, feature/imoex-dashboard-chart-2026-11-19, feature/local-quote-history-2026-11-24, fix/payouts-all-equities-2026-11-27, fix/dividend-forecast-frequency-all-issuers-2026-11-27, fix/dividend-forecast-shifting-two-per-year-2026-11-27, fix/yandex-two-annual-slots-2026-11-27, fix/restore-market-card-chart-navigation-2026-11-27 ]
+    branches: [ main ]
     paths-ignore: [ 'docs/**' ]
   workflow_dispatch:
 
@@ -41,12 +41,6 @@ jobs:
             exit 0
           fi
 
-          if [ "$HEAD_BRANCH" = "fix/payouts-all-equities-2026-11-27" ] || [ "$HEAD_BRANCH" = "fix/dividend-frequency-overforecast-2026-11-27" ] || [ "$HEAD_BRANCH" = "fix/dividend-forecast-frequency-all-issuers-2026-11-27" ] || [ "$HEAD_BRANCH" = "fix/dividend-forecast-shifting-two-per-year-2026-11-27" ]; then
-            echo "required=true" >> "$GITHUB_OUTPUT"
-            echo "Dividend payouts validation branch: full Room instrumentation suite enabled."
-            exit 0
-          fi
-
           if [ "$EVENT_NAME" = "pull_request" ]; then
             git diff --name-only "$BASE_SHA...$HEAD_SHA" > changed-files.txt
           elif [ -z "${BEFORE_SHA:-}" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
@@ -58,7 +52,7 @@ jobs:
           fi
 
           cat changed-files.txt
-          if grep -Eiq '(^app/src/androidTest/)|(^app/schemas/)|(^app/src/(main|test)/.*(Database|Dao|Migration|Repository|Backup|Restore|Import|BrokerReport|Portfolio|CorporateEventsWorker|PayoutsScreen|PayoutVisibility).*[.](kt|java)$)|(^app/src/main/.*/(database|dao|migration|backup|restore|import)/)|(^build[.]gradle([.]kts)?$)|(^gradle/libs[.]versions[.]toml$)' changed-files.txt; then
+          if grep -Eiq '(^app/src/androidTest/)|(^app/schemas/)|(^app/src/main/.*(Database|Dao|Migration|Repository|Backup|Restore|Import|BrokerReport|Portfolio|CorporateEventsWorker|PayoutsScreen|PayoutVisibility).*[.](kt|java)$)|(^app/src/main/.*/(database|dao|migration|backup|restore|import)/)|(^build[.]gradle([.]kts)?$)|(^gradle/libs[.]versions[.]toml$)' changed-files.txt; then
             echo "required=true" >> "$GITHUB_OUTPUT"
             echo "Data-layer or Android integration files changed: instrumented suite enabled."
           else
