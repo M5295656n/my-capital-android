@@ -6,7 +6,7 @@ import org.junit.Test
 class PortfolioDatabaseVersionTest {
     @Test
     fun currentRoomSchemaVersionIsDeclaredOnceForDatabaseAndBackup() {
-        // Room and backup validation share this version; v20 adds durable local market quote snapshots.
-        assertEquals(20, PORTFOLIO_DATABASE_VERSION)
+        // Room and backup validation share this version; v21 records import timestamps for external cash flows.
+        assertEquals(21, PORTFOLIO_DATABASE_VERSION)
     }
 }
