@@ -8,21 +8,21 @@ import java.util.TimeZone
 
 class OperationOrderingTest {
     @Test
-    fun showsNewestDaysFirstButKeepsEventsChronologicalWithinEachDay() {
+    fun showsNewestDaysAndLatestEventsFirstWithinEachDay() {
         val olderDay = dayAt(2026, Calendar.NOVEMBER, 29)
         val newerDay = dayAt(2026, Calendar.NOVEMBER, 30)
         val operations = listOf(
-            operation(id = 4, type = "Покупка", date = newerDay + 19 * 60 * 60 * 1000L),
-            operation(id = 2, type = "Покупка", date = olderDay + 19 * 60 * 60 * 1000L),
             operation(id = 3, type = "Пополнение", date = newerDay),
-            operation(id = 1, type = "Пополнение", date = olderDay)
+            operation(id = 4, type = "Покупка", date = newerDay + 19 * 60 * 60 * 1000L),
+            operation(id = 1, type = "Пополнение", date = olderDay),
+            operation(id = 2, type = "Покупка", date = olderDay + 19 * 60 * 60 * 1000L)
         )
 
         val ordered = sortOperationsChronologically(operations)
 
-        assertEquals(listOf(3L, 4L, 1L, 2L), ordered.map { it.id })
+        assertEquals(listOf(4L, 3L, 2L, 1L), ordered.map { it.id })
         assertEquals(
-            listOf("Пополнение", "Покупка", "Пополнение", "Покупка"),
+            listOf("Покупка", "Пополнение", "Покупка", "Пополнение"),
             ordered.map { it.operationType }
         )
     }
