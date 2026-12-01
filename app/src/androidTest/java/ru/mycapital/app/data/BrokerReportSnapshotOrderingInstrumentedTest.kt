@@ -146,7 +146,7 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
         assertTrue((firstFlows.single().externalFlowAttributionAt ?: 0L) > previousSnapshotAt)
         assertEquals(50.0, calculateExternalFlow(firstFlows), 0.000001)
 
-        // Existing manual operations still use their operationDate when importedAt is null.
+        // Existing manual operations still use operationDate when no attribution timestamp exists.
         dao.insertOperation(
             OperationEntity(
                 assetId = null,
