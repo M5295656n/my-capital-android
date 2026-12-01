@@ -161,43 +161,53 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         val previousCash: Double,
         val resultingCash: Double,
         val snapshotApplied: Boolean,
-        val attributeExternalFlowsAtImport: Boolean
+        val externalFlowAttributionTimestamp: Long?
     )
 
     private data class BrokerCashOpeningDecision(
         val snapshotApplied: Boolean,
-        val attributeExternalFlowsAtImport: Boolean
+        val externalFlowAttributionTimestamp: Long?
     )
 
     /**
-     * A statement can contribute missing history even when stale, but only a
-     * first/newer statement may attribute its newly imported cash flows to today.
-     * Re-reading the same period must not count cash flows already reflected in
-     * that period's previously applied closing balance a second time.
+     * A stale statement cannot replace live balances, but its missing cash-flow
+     * rows still belong to the time when the latest accepted statement changed
+     * the live snapshot. If that daily snapshot already exists, history import
+     * repairs its externalFlow; otherwise the next daily snapshot will include it.
+     * A correction for the same statement period is not re-attributed.
      */
     private suspend fun recordBrokerCashOpeningIfNotOlder(report: SberBrokerReport): BrokerCashOpeningDecision {
-        val latestPeriodEnd = dao.getBrokerCashOpenings(report.accountId)
-            .mapNotNull { runCatching { LocalDate.parse(it.periodEnd) }.getOrNull() }
-            .maxOrNull()
+        val latestOpening = dao.getBrokerCashOpenings(report.accountId)
+            .mapNotNull { opening ->
+                runCatching { LocalDate.parse(opening.periodEnd) }.getOrNull()?.let { it to opening }
+            }
+            .maxByOrNull { it.first }
+        val latestPeriodEnd = latestOpening?.first
         if (latestPeriodEnd != null && report.periodEnd.isBefore(latestPeriodEnd)) {
             return BrokerCashOpeningDecision(
                 snapshotApplied = false,
-                attributeExternalFlowsAtImport = false
+                externalFlowAttributionTimestamp = latestOpening.second.importedAt
             )
         }
-        val attributeExternalFlowsAtImport =
-            latestPeriodEnd == null || report.periodEnd.isAfter(latestPeriodEnd)
+
+        val samePeriodCorrection = latestPeriodEnd != null && report.periodEnd == latestPeriodEnd
+        val importedAt = if (samePeriodCorrection) {
+            latestOpening.second.importedAt
+        } else {
+            System.currentTimeMillis()
+        }
         dao.upsertBrokerCashOpening(
             BrokerCashOpeningEntity(
                 accountId = report.accountId,
                 periodStart = report.periodStart.toString(),
                 openingCash = report.openingCash,
-                periodEnd = report.periodEnd.toString()
+                periodEnd = report.periodEnd.toString(),
+                importedAt = importedAt
             )
         )
         return BrokerCashOpeningDecision(
             snapshotApplied = true,
-            attributeExternalFlowsAtImport = attributeExternalFlowsAtImport
+            externalFlowAttributionTimestamp = if (samePeriodCorrection) null else importedAt
         )
     }
 
@@ -207,7 +217,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         var previousCash = 0.0
         var resultingCash = 0.0
         var snapshotApplied = false
-        var attributeExternalFlowsAtImport = false
+        var externalFlowAttributionTimestamp: Long? = null
         database.withTransaction {
             if (dao.getBrokerAccount(report.accountId) == null) {
                 dao.upsertBrokerAccount(
@@ -229,7 +239,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                 return@withTransaction
             }
             snapshotApplied = true
-            attributeExternalFlowsAtImport = openingDecision.attributeExternalFlowsAtImport
+            externalFlowAttributionTimestamp = openingDecision.externalFlowAttributionTimestamp
 
             // Keep one absolute cash snapshot per brokerage agreement. The first
             // imported agreement establishes the baseline; additional agreements
@@ -338,7 +348,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
             previousCash = previousCash,
             resultingCash = resultingCash.coerceAtLeast(0.0),
             snapshotApplied = snapshotApplied,
-            attributeExternalFlowsAtImport = attributeExternalFlowsAtImport
+            externalFlowAttributionTimestamp = externalFlowAttributionTimestamp
         )
     }
 
@@ -357,19 +367,20 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         val reconciliation = reconcileBrokerReportSnapshot(report)
         val history = importBrokerReportHistory(
             report,
-            attributeExternalFlowsAtImport = reconciliation.attributeExternalFlowsAtImport
+            externalFlowAttributionTimestamp = reconciliation.externalFlowAttributionTimestamp
         )
         BrokerReportImportAndReconciliationResult(reconciliation, history)
     }
 
     suspend fun importBrokerReportHistory(
         report: SberBrokerReport,
-        attributeExternalFlowsAtImport: Boolean = false
+        externalFlowAttributionTimestamp: Long? = null
     ): BrokerHistoryImportResult {
         var imported = 0
         var duplicates = 0
         var unsettledSkipped = 0
         var payoutsImported = 0
+        var newlyImportedExternalFlow = 0.0
         database.withTransaction {
             // Older app versions imported IIS tax-register rows alongside the same
             // general cash-operation rows. Re-imports must repair those existing
@@ -406,9 +417,6 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     )
                 )
             }
-            // Preserve the newest known statement period even when this import only
-            // contributes older ledger rows.
-            recordBrokerCashOpeningIfNotOlder(report)
             val assetsByTicker = dao.getAssets().groupBy { normalizeAssetTicker(it.ticker) }
                 .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
                 .toMap()
@@ -504,9 +512,8 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     sourceKey = scopedSourceKey,
                     accountId = report.accountId,
                     importedAt = if (
-                        attributeExternalFlowsAtImport &&
-                        (operationType == "Пополнение" || operationType == "Вывод")
-                    ) System.currentTimeMillis() else null
+                        operationType == "Пополнение" || operationType == "Вывод"
+                    ) externalFlowAttributionTimestamp else null
                 )
                 // Older app versions used an unscoped key. Respect it during upgrade
                 // so re-importing an old statement cannot create a duplicate.
@@ -516,7 +523,29 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     duplicates++
                 } else {
                     val id = dao.insertImportedOperation(row)
-                    if (id == -1L) duplicates++ else imported++
+                    if (id == -1L) {
+                        duplicates++
+                    } else {
+                        imported++
+                        when (operationType) {
+                            "Пополнение" -> newlyImportedExternalFlow += amount
+                            "Вывод" -> newlyImportedExternalFlow -= amount
+                        }
+                    }
+                }
+            }
+            if (
+                externalFlowAttributionTimestamp != null &&
+                newlyImportedExternalFlow.isFinite() &&
+                kotlin.math.abs(newlyImportedExternalFlow) > 0.0000001
+            ) {
+                val alreadyCapturedSnapshot =
+                    dao.getFirstPortfolioSnapshotAtOrAfter(externalFlowAttributionTimestamp)
+                if (alreadyCapturedSnapshot != null) {
+                    dao.addExternalFlowToPortfolioSnapshot(
+                        alreadyCapturedSnapshot.dateKey,
+                        newlyImportedExternalFlow
+                    )
                 }
             }
             report.trades.forEach { trade ->
