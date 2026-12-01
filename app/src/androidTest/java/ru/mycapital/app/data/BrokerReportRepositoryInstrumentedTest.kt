@@ -265,6 +265,60 @@ class BrokerReportRepositoryInstrumentedTest {
     }
 
     @Test
+    fun legacyUnscopedKeysFromAnotherAccountDoNotSuppressImportButUnknownKeysRemainAmbiguous() = runBlocking {
+        dao.insertOperation(
+            OperationEntity(
+                assetId = null, operationType = "Пополнение", ticker = "RUB",
+                quantity = 1.0, price = 50.0, sourceKey = "CASH:SAME",
+                accountId = "403RY0J"
+            )
+        )
+        dao.insertOperation(
+            OperationEntity(
+                assetId = null, operationType = "Покупка", ticker = "ABC",
+                quantity = 1.0, price = 10.0, sourceKey = "SBER:42",
+                accountId = "403RY0J"
+            )
+        )
+        dao.insertOperation(
+            OperationEntity(
+                assetId = null, operationType = "Пополнение", ticker = "RUB",
+                quantity = 1.0, price = 75.0, sourceKey = "CASH:AMBIG",
+                accountId = null
+            )
+        )
+
+        val report = report(
+            accountId = "S25F9ZU",
+            cashFlows = listOf(
+                BrokerReportCashFlow(
+                    LocalDate.parse("2026-10-30"), "Зачисление д/с",
+                    50.0, 0.0, "CASH:SAME"
+                ),
+                BrokerReportCashFlow(
+                    LocalDate.parse("2026-10-30"), "Зачисление д/с",
+                    75.0, 0.0, "CASH:AMBIG"
+                )
+            ),
+            trades = listOf(trade("42", "И"))
+        )
+
+        val first = repository.importBrokerReportHistory(report)
+        val repeated = repository.importBrokerReportHistory(report)
+
+        assertEquals(2, first.imported)
+        assertEquals(1, first.duplicates) // the account-less legacy row remains ambiguous
+        assertEquals(0, first.unsettledSkipped)
+        assertEquals(0, repeated.imported)
+        assertEquals(3, repeated.duplicates)
+        assertEquals(2, dao.getOperationsForAccount("403RY0J").size)
+        assertEquals(2, dao.getOperationsForAccount("S25F9ZU").size)
+        assertNotNull(dao.getOperationBySourceKey("SBER:S25F9ZU:CASH:SAME"))
+        assertNotNull(dao.getOperationBySourceKey("SBER:S25F9ZU:TRADE:42"))
+        assertEquals(1, dao.observeOperations().first().count { it.sourceKey == "CASH:AMBIG" })
+    }
+
+    @Test
     fun legacyUnscopedImportKeyPreventsReimportAfterUpgrade() = runBlocking {
         dao.insertOperation(
             OperationEntity(

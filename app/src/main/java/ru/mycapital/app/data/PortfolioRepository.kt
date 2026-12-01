@@ -520,9 +520,11 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                 )
                 // Older app versions used an unscoped key. Respect it during upgrade
                 // so re-importing an old statement cannot create a duplicate.
-                if (dao.getOperationBySourceKey(scopedSourceKey) != null ||
-                    dao.getOperationBySourceKey(flow.rowKey) != null
-                ) {
+                val scopedDuplicate = dao.getOperationBySourceKey(scopedSourceKey)
+                val legacyDuplicate = dao.getOperationBySourceKey(flow.rowKey)
+                val legacyDuplicateMatchesAccount = legacyDuplicate != null &&
+                    (legacyDuplicate.accountId == null || legacyDuplicate.accountId == report.accountId)
+                if (scopedDuplicate != null || legacyDuplicateMatchesAccount) {
                     duplicates++
                 } else {
                     val id = dao.insertImportedOperation(row)
@@ -579,10 +581,16 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     accountId = report.accountId
                 )
                 val settlementTimestamp = trade.settlementDate.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+                val scopedDuplicate = dao.getOperationBySourceKey(scopedSourceKey)
                 val legacyDuplicate = dao.getOperationBySourceKey(trade.sourceKey)
-                if (legacyDuplicate != null) {
-                    // Upgrade older imports in place: settlementDate was not stored
-                    // by previous app versions.
+                val legacyDuplicateMatchesAccount = legacyDuplicate != null &&
+                    (legacyDuplicate.accountId == null || legacyDuplicate.accountId == report.accountId)
+                if (scopedDuplicate != null) {
+                    dao.updateOperationTimestamps(scopedSourceKey, brokerTradeTimestamp(trade.tradeDate, trade.time), settlementTimestamp)
+                    duplicates++
+                } else if (legacyDuplicateMatchesAccount) {
+                    // Upgrade older imports in place only when the old row is known
+                    // to belong to this account (or has no account identity to disambiguate).
                     dao.updateOperationTimestamps(trade.sourceKey, brokerTradeTimestamp(trade.tradeDate, trade.time), settlementTimestamp)
                     duplicates++
                 } else {
