@@ -381,9 +381,14 @@ internal fun MyCapitalApp() {
         },
         onSaveAdd = { ticker, name, type, quantity, average, current ->
             scope.launch {
+                val normalizedTicker = ticker.trim().uppercase(java.util.Locale.ROOT)
+                if (assets.any { it.ticker.trim().uppercase(java.util.Locale.ROOT) == normalizedTicker }) {
+                    errorMessage = "Актив с тикером $normalizedTicker уже существует. Новую карточку с тем же тикером создать нельзя."
+                    return@launch
+                }
                 dao.insertAsset(
                     AssetEntity(
-                        ticker = ticker.trim().uppercase(),
+                        ticker = normalizedTicker,
                         name = name.trim(),
                         assetType = type.trim().ifBlank { "Акция" },
                         quantity = quantity,
