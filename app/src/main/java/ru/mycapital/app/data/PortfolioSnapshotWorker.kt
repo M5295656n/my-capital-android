@@ -36,13 +36,15 @@ class PortfolioSnapshotWorker(
             compositionSnapshots += buildPortfolioCompositionSnapshots(dateKey, "ALL", assets, cashValue)
             val accountPositions = dao.getAllBrokerAccountAssets()
             val accountCashRows = dao.getBrokerAccountCashAccounts()
-            val assetsByTicker = assets.associateBy { it.ticker.trim().uppercase() }
+            val assetsByTicker = assets.groupBy { normalizeAssetTicker(it.ticker) }
+                .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
+                .toMap()
             val accountIds = (accountPositions.map { it.accountId } + accountCashRows.map { it.accountId }).distinct()
             accountIds.forEach { accountId ->
                 val accountAssets = accountPositions.asSequence()
                     .filter { it.accountId == accountId && it.quantity > 0.0 }
                     .mapNotNull { position ->
-                        assetsByTicker[position.ticker.trim().uppercase()]?.copy(quantity = position.quantity)
+                        assetsByTicker[normalizeAssetTicker(position.ticker)]?.copy(quantity = position.quantity)
                     }
                     .toList()
                 val accountCashValue = accountCashRows.firstOrNull { it.accountId == accountId }?.balance ?: 0.0

@@ -197,8 +197,15 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
             dao.upsertBrokerAccountCash(BrokerAccountCashEntity(report.accountId, snapshotCash))
             dao.updateCashBalance(resultingCash.coerceAtLeast(0.0))
 
-            val oldAccountAssets = dao.getBrokerAccountAssets(report.accountId).associateBy { it.ticker.uppercase() }
-            val currentAssets = dao.getAssets().associateBy { it.ticker.uppercase() }.toMutableMap()
+            val oldAccountAssets = dao.getBrokerAccountAssets(report.accountId)
+                .associateBy { normalizeAssetTicker(it.ticker) }
+            val existingAssets = dao.getAssets()
+            val existingAssetsByTicker = existingAssets.groupBy { normalizeAssetTicker(it.ticker) }
+            val ambiguousAssetTickers = existingAssetsByTicker.filterValues { it.size != 1 }.keys
+            val currentAssets = existingAssetsByTicker
+                .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
+                .toMap()
+                .toMutableMap()
             val reportAssets = report.assets
                 .filter { it.ticker.isNotBlank() }
                 .groupBy { it.ticker.trim().uppercase() }
@@ -212,7 +219,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
             // account-scoped quantities; otherwise every valid report row is counted as
             // unmatched and the user sees cash but no assets.
             reportAssets.forEach { (ticker, row) ->
-                if (ticker !in currentAssets && row.closingQuantity > 0.0) {
+                if (ticker !in currentAssets && ticker !in ambiguousAssetTickers && row.closingQuantity > 0.0) {
                     val type = row.assetType
                     val id = dao.insertAsset(
                         AssetEntity(
@@ -347,7 +354,9 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     periodEnd = report.periodEnd.toString()
                 )
             )
-            val assetsByTicker = dao.getAssets().associateBy { it.ticker.uppercase() }
+            val assetsByTicker = dao.getAssets().groupBy { normalizeAssetTicker(it.ticker) }
+                .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
+                .toMap()
             report.cashFlows.forEach { flow ->
                 val kind = flow.kind
                 if (kind == BrokerCashFlowKind.IGNORE) return@forEach
@@ -408,7 +417,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                         ?: legacyPayoutKeys.firstNotNullOfOrNull { dao.getPayoutBySourceKey(it) }
                     if (existingPayout == null) {
                         val receivedAt = flow.date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-                        val payoutAssetId = ticker?.let { symbol -> assetsByTicker[symbol.uppercase()]?.id }
+                        val payoutAssetId = ticker?.let { symbol -> assetsByTicker[normalizeAssetTicker(symbol)]?.id }
                         val payoutId = dao.insertPayout(
                             PayoutEntity(
                                 assetId = payoutAssetId,
@@ -466,7 +475,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                 }
                 val scopedSourceKey = "SBER:${report.accountId}:TRADE:${trade.sourceKey.removePrefix("SBER:")}"
                 val row = OperationEntity(
-                    assetId = assetsByTicker[trade.ticker.uppercase()]?.id,
+                    assetId = assetsByTicker[normalizeAssetTicker(trade.ticker)]?.id,
                     operationType = if (isBuy) "Покупка" else "Продажа",
                     ticker = trade.ticker.uppercase(),
                     quantity = trade.quantity,

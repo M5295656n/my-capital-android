@@ -1,6 +1,7 @@
 package ru.mycapital.app
 
 import ru.mycapital.app.data.AssetEntity
+import ru.mycapital.app.data.belongsToAsset
 import ru.mycapital.app.data.OperationEntity
 import ru.mycapital.app.data.PayoutEntity
 import ru.mycapital.app.data.calculateReceivedPayoutNetAmount
@@ -88,20 +89,17 @@ internal fun calculateRedeemedPositionCostBasis(
         if (!asset.quantity.isFinite() || asset.quantity < -epsilon || asset.quantity > epsilon) {
             return@forEach
         }
-        val ticker = asset.ticker.trim().uppercase()
         val hasReceivedPrincipalReturn = payouts.any { payout ->
-            val belongsToAsset = payout.assetId == asset.id ||
-                payout.ticker.trim().equals(ticker, ignoreCase = true)
+            val belongs = belongsToAsset(asset, assets, payout.assetId, payout.ticker)
             val type = payout.payoutType.trim().lowercase(java.util.Locale.ROOT)
-            belongsToAsset &&
+            belongs &&
                 (type == "погашение" || type == "амортизация") &&
                 (calculateReceivedPayoutNetAmount(payout) ?: 0.0) > 0.0
         }
         if (!hasReceivedPrincipalReturn) return@forEach
 
         val trades = operations.filter { operation ->
-            (operation.assetId == asset.id ||
-                operation.ticker?.trim()?.equals(ticker, ignoreCase = true) == true) &&
+            belongsToAsset(asset, assets, operation.assetId, operation.ticker) &&
                 (operation.operationType == "Покупка" || operation.operationType == "Продажа")
         }
         if (trades.isEmpty()) return@forEach
