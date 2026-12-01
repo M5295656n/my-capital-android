@@ -514,7 +514,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     note = note,
                     sourceKey = scopedSourceKey,
                     accountId = report.accountId,
-                    importedAt = if (
+                    externalFlowAttributionAt = if (
                         operationType == "Пополнение" || operationType == "Вывод"
                     ) externalFlowAttributionTimestamp else null
                 )
