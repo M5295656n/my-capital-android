@@ -15,7 +15,7 @@ internal data class SaleLotResult(
 internal fun calculateSaleLotResults(
     operations: List<OperationEntity>
 ): List<SaleLotResult> {
-    data class BookKey(val accountId: String?, val ticker: String)
+    data class BookKey(val bookId: String, val ticker: String)
     data class Lot(var quantity: Double, val unitCost: Double)
 
     val lotsByBook = mutableMapOf<BookKey, ArrayDeque<Lot>>()
@@ -41,7 +41,7 @@ internal fun calculateSaleLotResults(
             }
 
             val key = BookKey(
-                operation.accountId?.takeIf { it.isNotBlank() } ?: brokerAccountIdFromTradeSourceKey(operation.sourceKey),
+                fifoTradeBookId(operation),
                 ticker
             )
             val lots = lotsByBook.getOrPut(key) { ArrayDeque() }
