@@ -17,7 +17,7 @@ class PortfolioBackupSnapshotInstrumentedTest {
         get() = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun acceptsPreviousRoomVersionSoRoomCanRunThe19To20Migration() {
+    fun acceptsPreviousRoomVersionSoRoomCanRunThe20To21Migration() {
         val database = PortfolioDatabase.getInstance(context)
         database.openHelper.writableDatabase
         val snapshot = File.createTempFile("mycapital-previous-version-", ".db", context.cacheDir)
@@ -29,8 +29,7 @@ class PortfolioBackupSnapshotInstrumentedTest {
                 SQLiteDatabase.OPEN_READWRITE
             )
             try {
-                previousVersionCopy.execSQL("DROP INDEX IF EXISTS index_quote_history_ticker_receivedAt")
-                previousVersionCopy.execSQL("DROP TABLE IF EXISTS quote_history")
+                previousVersionCopy.execSQL("ALTER TABLE operations DROP COLUMN externalFlowAttributionAt")
                 previousVersionCopy.version = PORTFOLIO_DATABASE_VERSION - 1
             } finally {
                 previousVersionCopy.close()
@@ -53,6 +52,14 @@ class PortfolioBackupSnapshotInstrumentedTest {
                         null
                     ).use { cursor ->
                         assertTrue(cursor.moveToFirst())
+                    }
+                    migrated.rawQuery("PRAGMA table_info(operations)", null).use { cursor ->
+                        val nameColumn = cursor.getColumnIndexOrThrow("name")
+                        var foundImportedAt = false
+                        while (cursor.moveToNext()) {
+                            if (cursor.getString(nameColumn) == "externalFlowAttributionAt") foundImportedAt = true
+                        }
+                        assertTrue(foundImportedAt)
                     }
                 } finally {
                     migrated.close()

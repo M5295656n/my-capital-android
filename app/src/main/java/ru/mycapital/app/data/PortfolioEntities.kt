@@ -32,7 +32,10 @@ data class OperationEntity(
     val accountId: String? = null,
     // Cash settlement may occur after the trade date (notably for bonds).
     // Null preserves legacy/manual operation behavior.
-    val settlementDate: Long? = null
+    val settlementDate: Long? = null,
+    // Timestamp of the broker snapshot whose balance includes this cash flow.
+    // Null preserves the operationDate timeline for manual and legacy operations.
+    val externalFlowAttributionAt: Long? = null
 )
 
 @Entity(tableName = "payouts", indices = [Index(value = ["sourceKey"], unique = true)])

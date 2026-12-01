@@ -16,9 +16,9 @@ import org.junit.runner.RunWith
 class PortfolioDatabaseMigrationInstrumentedTest {
 
     @Test
-    fun migration1To20PreservesOriginalPortfolioData() = runBlocking {
+    fun migration1To21PreservesOriginalPortfolioData() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val databaseName = "migration-1-to-20-test.db"
+        val databaseName = "migration-1-to-21-test.db"
         context.deleteDatabase(databaseName)
         val file = context.getDatabasePath(databaseName)
         file.parentFile?.mkdirs()
@@ -48,7 +48,7 @@ class PortfolioDatabaseMigrationInstrumentedTest {
                 PortfolioDatabase.MIGRATION_13_14, PortfolioDatabase.MIGRATION_14_15,
                 PortfolioDatabase.MIGRATION_15_16, PortfolioDatabase.MIGRATION_16_17,
                 PortfolioDatabase.MIGRATION_17_18, PortfolioDatabase.MIGRATION_18_19,
-                PortfolioDatabase.MIGRATION_19_20
+                PortfolioDatabase.MIGRATION_19_20, PortfolioDatabase.MIGRATION_20_21
             )
             .allowMainThreadQueries()
             .build()
@@ -120,7 +120,7 @@ class PortfolioDatabaseMigrationInstrumentedTest {
         }
 
         val database = Room.databaseBuilder(context, PortfolioDatabase::class.java, databaseName)
-            .addMigrations(PortfolioDatabase.MIGRATION_6_7, PortfolioDatabase.MIGRATION_7_8, PortfolioDatabase.MIGRATION_8_9, PortfolioDatabase.MIGRATION_9_10, PortfolioDatabase.MIGRATION_10_11, PortfolioDatabase.MIGRATION_11_12, PortfolioDatabase.MIGRATION_12_13, PortfolioDatabase.MIGRATION_13_14, PortfolioDatabase.MIGRATION_14_15, PortfolioDatabase.MIGRATION_15_16, PortfolioDatabase.MIGRATION_16_17, PortfolioDatabase.MIGRATION_17_18, PortfolioDatabase.MIGRATION_18_19, PortfolioDatabase.MIGRATION_19_20)
+            .addMigrations(PortfolioDatabase.MIGRATION_6_7, PortfolioDatabase.MIGRATION_7_8, PortfolioDatabase.MIGRATION_8_9, PortfolioDatabase.MIGRATION_9_10, PortfolioDatabase.MIGRATION_10_11, PortfolioDatabase.MIGRATION_11_12, PortfolioDatabase.MIGRATION_12_13, PortfolioDatabase.MIGRATION_13_14, PortfolioDatabase.MIGRATION_14_15, PortfolioDatabase.MIGRATION_15_16, PortfolioDatabase.MIGRATION_16_17, PortfolioDatabase.MIGRATION_17_18, PortfolioDatabase.MIGRATION_18_19, PortfolioDatabase.MIGRATION_19_20, PortfolioDatabase.MIGRATION_20_21)
             .allowMainThreadQueries()
             .build()
 
@@ -160,6 +160,7 @@ class PortfolioDatabaseMigrationInstrumentedTest {
             assertEquals(null, oldOperation.single().sourceKey)
             assertEquals(null, oldOperation.single().accountId)
             assertEquals(null, oldOperation.single().settlementDate)
+            assertEquals(null, oldOperation.single().externalFlowAttributionAt)
             assertEquals(123.45, dao.getCashBalance()!!, 0.000001)
             assertEquals(0, dao.getBrokerAccountCashAccounts().size)
             assertEquals(0, dao.getBrokerAccountAssets("403RY0J").size)

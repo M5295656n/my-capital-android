@@ -171,7 +171,13 @@ interface PortfolioDao {
     @Query("SELECT * FROM portfolio_snapshots WHERE dateKey < :dateKey ORDER BY dateKey DESC LIMIT 1")
     suspend fun getLatestPortfolioSnapshotBefore(dateKey: String): PortfolioSnapshotEntity?
 
-    @Query("SELECT * FROM operations WHERE operationDate > :afterTimestamp AND (operationType = 'Пополнение' OR operationType = 'Вывод') ORDER BY operationDate ASC")
+    @Query("SELECT * FROM portfolio_snapshots WHERE capturedAt >= :timestamp ORDER BY capturedAt ASC LIMIT 1")
+    suspend fun getFirstPortfolioSnapshotAtOrAfter(timestamp: Long): PortfolioSnapshotEntity?
+
+    @Query("UPDATE portfolio_snapshots SET externalFlow = externalFlow + :amount WHERE dateKey = :dateKey")
+    suspend fun addExternalFlowToPortfolioSnapshot(dateKey: String, amount: Double)
+
+    @Query("SELECT * FROM operations WHERE COALESCE(externalFlowAttributionAt, operationDate) > :afterTimestamp AND (operationType = 'Пополнение' OR operationType = 'Вывод') ORDER BY COALESCE(externalFlowAttributionAt, operationDate) ASC, id ASC")
     suspend fun getExternalFlowsSince(afterTimestamp: Long): List<OperationEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

@@ -34,14 +34,14 @@ class PortfolioBackupValidationInstrumentedTest {
                 SQLiteDatabase.OPEN_READWRITE
             )
             try {
-                // Version 15 is within the supported 14..20 migration range.
-                legacy.version = PORTFOLIO_DATABASE_VERSION - 5
+                // Version 14 is the oldest supported backup schema.
+                legacy.version = 14
             } finally {
                 legacy.close()
             }
 
             assertEquals(
-                PORTFOLIO_DATABASE_VERSION - 5,
+                14,
                 PortfolioBackup.validateDatabase(file)
             )
         } finally {
