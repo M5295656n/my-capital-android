@@ -26,7 +26,7 @@ internal fun calculateAccountOpenPositionResult(
 
     operations.asSequence()
         .filter { it.operationType == "Покупка" || it.operationType == "Продажа" }
-        .sortedBy { it.operationDate }
+        .sortedWith(compareBy<OperationEntity> { it.operationDate }.thenBy { it.id })
         .forEach { operation ->
             val ticker = operation.ticker?.trim()?.uppercase().orEmpty()
             if (ticker.isBlank() || !operation.quantity.isFinite() || operation.quantity <= 0.0 ||
