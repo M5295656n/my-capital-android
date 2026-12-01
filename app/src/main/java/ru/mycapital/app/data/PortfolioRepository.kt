@@ -400,8 +400,13 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     // was introduced. Never promote an unscoped parser key: it could
                     // belong to an identical row from another brokerage account.
                     val payoutSourceKey = "SBER:${report.accountId}:PAYOUT:$scopedFlowKey"
-                    val scopedPayout = dao.getPayoutBySourceKey(payoutSourceKey)
-                    if (scopedPayout == null) {
+                    // Older app builds could persist payout rows with the parser's
+                    // unscoped key. Treat both historical forms as already imported;
+                    // do not manufacture a second payout when re-reading an old report.
+                    val legacyPayoutKeys = listOf(flow.rowKey, "SBER:PAYOUT:$scopedFlowKey")
+                    val existingPayout = dao.getPayoutBySourceKey(payoutSourceKey)
+                        ?: legacyPayoutKeys.firstNotNullOfOrNull { dao.getPayoutBySourceKey(it) }
+                    if (existingPayout == null) {
                         val receivedAt = flow.date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
                         val payoutAssetId = ticker?.let { symbol -> assetsByTicker[symbol.uppercase()]?.id }
                         val payoutId = dao.insertPayout(
