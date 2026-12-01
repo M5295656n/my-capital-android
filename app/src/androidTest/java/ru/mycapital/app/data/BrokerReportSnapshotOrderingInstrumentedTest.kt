@@ -143,7 +143,7 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
         val firstFlows = dao.getExternalFlowsSince(previousSnapshotAt)
         assertEquals(1, firstFlows.size)
         assertTrue(firstFlows.single().operationDate < previousSnapshotAt)
-        assertTrue((firstFlows.single().importedAt ?: 0L) > previousSnapshotAt)
+        assertTrue((firstFlows.single().externalFlowAttributionAt ?: 0L) > previousSnapshotAt)
         assertEquals(50.0, calculateExternalFlow(firstFlows), 0.000001)
 
         // Existing manual operations still use their operationDate when importedAt is null.
