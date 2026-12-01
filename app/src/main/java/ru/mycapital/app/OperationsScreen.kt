@@ -22,8 +22,8 @@ internal fun sortOperationsChronologically(operations: List<OperationEntity>): L
     val dayFormatter = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ROOT)
     return operations.sortedWith(
         compareByDescending<OperationEntity> { dayFormatter.format(java.util.Date(it.operationDate)) }
-            .thenBy { it.operationDate }
-            .thenBy { it.id }
+            .thenByDescending { it.operationDate }
+            .thenByDescending { it.id }
     )
 }
 
