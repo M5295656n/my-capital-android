@@ -364,7 +364,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
 
     suspend fun importBrokerReportHistory(
         report: SberBrokerReport,
-        attributeExternalFlowsAtImport: Boolean = true
+        attributeExternalFlowsAtImport: Boolean = false
     ): BrokerHistoryImportResult {
         var imported = 0
         var duplicates = 0
