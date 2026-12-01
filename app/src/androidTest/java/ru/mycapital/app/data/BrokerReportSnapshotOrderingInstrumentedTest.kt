@@ -167,13 +167,30 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
 
         val corrected = first.copy(
             closingCash = 210.0,
-            assets = first.assets.map { it.copy(closingQuantity = 6.0, closingValue = 72.0) }
+            assets = first.assets.map { it.copy(closingQuantity = 6.0, closingValue = 72.0) },
+            cashFlows = listOf(
+                BrokerReportCashFlow(
+                    date = LocalDate.parse("2026-11-15"),
+                    description = "Зачисление д/с",
+                    credit = 50.0,
+                    debit = 0.0,
+                    rowKey = "SBER:CASH:2026-11-15:deposit:50"
+                )
+            )
         )
         val result = repository.importAndReconcileBrokerReport(corrected)
 
         assertTrue(result.reconciliation.snapshotApplied)
+        assertFalse(result.reconciliation.attributeExternalFlowsAtImport)
         assertEquals(210.0, dao.getCashBalance()!!, 0.000001)
         assertEquals(6.0, dao.getAssetByTicker("ABC")!!.quantity, 0.000001)
+        val samePeriodDeposit = dao.observeOperations().first().single()
+        assertEquals(null, samePeriodDeposit.importedAt)
+        val decemberSnapshotAt = LocalDate.parse("2026-12-01")
+            .atStartOfDay()
+            .toInstant(ZoneOffset.UTC)
+            .toEpochMilli()
+        assertTrue(dao.getExternalFlowsSince(decemberSnapshotAt).isEmpty())
     }
 
     private fun report(
