@@ -75,4 +75,17 @@ class PurchaseLotBalancesTest {
         operationDate = date,
         sourceKey = sourceKey
     )
+
+    @Test
+    fun legacyImportedPurchasesAreNotConsumedByManualSales() {
+        val result = calculateRemainingPurchaseLots(
+            listOf(
+                trade(1, "Покупка", 2.0, 100.0, 1L, "SBER:123456"),
+                trade(2, "Продажа", 1.0, 120.0, 2L)
+            )
+        )
+        assertEquals(2.0, result.remainingByOperationId[1L]!!, 0.000001)
+        assertEquals(1.0, result.unmatchedSaleQuantity, 0.000001)
+    }
+
 }
