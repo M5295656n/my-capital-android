@@ -246,7 +246,7 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
         assertEquals(210.0, dao.getCashBalance()!!, 0.000001)
         assertEquals(6.0, dao.getAssetByTicker("ABC")!!.quantity, 0.000001)
         val samePeriodDeposit = dao.observeOperations().first().single()
-        assertEquals(null, samePeriodDeposit.importedAt)
+        assertEquals(null, samePeriodDeposit.externalFlowAttributionAt)
         val decemberSnapshotAt = LocalDate.parse("2026-12-01")
             .atStartOfDay()
             .toInstant(ZoneOffset.UTC)
