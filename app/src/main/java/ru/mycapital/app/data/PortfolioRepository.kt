@@ -334,11 +334,17 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         report: SberBrokerReport
     ): BrokerReportImportAndReconciliationResult = database.withTransaction {
         val reconciliation = reconcileBrokerReportSnapshot(report)
-        val history = importBrokerReportHistory(report)
+        val history = importBrokerReportHistory(
+            report,
+            attributeExternalFlowsAtImport = reconciliation.snapshotApplied
+        )
         BrokerReportImportAndReconciliationResult(reconciliation, history)
     }
 
-    suspend fun importBrokerReportHistory(report: SberBrokerReport): BrokerHistoryImportResult {
+    suspend fun importBrokerReportHistory(
+        report: SberBrokerReport,
+        attributeExternalFlowsAtImport: Boolean = true
+    ): BrokerHistoryImportResult {
         var imported = 0
         var duplicates = 0
         var unsettledSkipped = 0
@@ -476,9 +482,10 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     note = note,
                     sourceKey = scopedSourceKey,
                     accountId = report.accountId,
-                    importedAt = if (operationType == "Пополнение" || operationType == "Вывод") {
-                        System.currentTimeMillis()
-                    } else null
+                    importedAt = if (
+                        attributeExternalFlowsAtImport &&
+                        (operationType == "Пополнение" || operationType == "Вывод")
+                    ) System.currentTimeMillis() else null
                 )
                 // Older app versions used an unscoped key. Respect it during upgrade
                 // so re-importing an old statement cannot create a duplicate.
