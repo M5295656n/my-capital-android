@@ -79,6 +79,8 @@ import ru.mycapital.app.data.PortfolioSnapshotEntity
 import ru.mycapital.app.data.BrokerAccountEntity
 import ru.mycapital.app.data.BrokerAccountCashEntity
 import ru.mycapital.app.data.BrokerAccountAssetEntity
+import ru.mycapital.app.data.belongsToAsset
+import ru.mycapital.app.data.normalizeAssetTicker
 
 @Composable
 internal fun AssetsScreen(
@@ -96,7 +98,11 @@ internal fun AssetsScreen(
 ) {
     var selectedAccountId by remember { mutableStateOf(ALL_HISTORY_ACCOUNTS) }
     var selectedSoldYear by remember { mutableStateOf<Int?>(java.time.LocalDate.now().year) }
-    val assetsByTicker = remember(assets) { assets.associateBy { it.ticker.uppercase() } }
+    val assetsByTicker = remember(assets) {
+        assets.groupBy { normalizeAssetTicker(it.ticker) }
+            .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
+            .toMap()
+    }
     val displayedAssets = remember(assets, accountAssets, selectedAccountId) {
         if (selectedAccountId == ALL_HISTORY_ACCOUNTS) {
             assets.filter { it.quantity > 0.0000001 }
@@ -104,7 +110,7 @@ internal fun AssetsScreen(
             accountAssets.asSequence()
                 .filter { it.accountId == selectedAccountId && it.quantity > 0.0 }
                 .mapNotNull { position ->
-                    assetsByTicker[position.ticker.uppercase()]?.copy(quantity = position.quantity)
+                    assetsByTicker[normalizeAssetTicker(position.ticker)]?.copy(quantity = position.quantity)
                 }
                 .sortedBy { it.assetType + it.ticker }
                 .toList()
@@ -252,7 +258,7 @@ internal fun AssetsScreen(
                                 Text(asset.name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                 Text("${quantity(asset.quantity)} шт. · ${asset.assetType}", style = MaterialTheme.typography.bodySmall)
                                 val bestDividend = payouts
-                                    .filter { it.ticker.equals(asset.ticker, true) && it.payoutType == "Дивиденд" && it.status != "RECEIVED" }
+                                    .filter { belongsToAsset(asset, assets, it.assetId, it.ticker) && it.payoutType == "Дивиденд" && it.status != "RECEIVED" }
                                     .sortedWith(compareBy<PayoutEntity> { dividendStatusPriority(it.status) }
                                         .thenBy { it.recordDate ?: it.expectedDate ?: Long.MAX_VALUE })
                                     .firstOrNull()
