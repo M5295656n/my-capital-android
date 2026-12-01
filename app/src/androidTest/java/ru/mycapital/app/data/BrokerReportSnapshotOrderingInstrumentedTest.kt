@@ -92,7 +92,7 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
         // The stale report did not change live balances. Its missing cash flow
         // belongs to the timestamp of the newer accepted broker snapshot.
         val importedOldDeposit = dao.observeOperations().first().single()
-        assertEquals(newerSnapshotImportedAt, importedOldDeposit.importedAt)
+        assertEquals(newerSnapshotImportedAt, importedOldDeposit.externalFlowAttributionAt)
         val flowsSinceNovemberSnapshot = dao.getExternalFlowsSince(novemberSnapshotAt)
         assertEquals(1, flowsSinceNovemberSnapshot.size)
         assertEquals(50.0, calculateExternalFlow(flowsSinceNovemberSnapshot), 0.000001)
