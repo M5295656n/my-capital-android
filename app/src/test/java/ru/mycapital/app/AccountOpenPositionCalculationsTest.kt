@@ -64,4 +64,21 @@ class AccountOpenPositionCalculationsTest {
         commission = commission,
         operationDate = date
     )
+
+    @Test
+    fun legacyImportedSaleDoesNotConsumeManualPurchaseLot() {
+        val result = calculateAccountOpenPositionResult(
+            operations = listOf(
+                OperationEntity(id = 1L, assetId = null, operationType = "Покупка", ticker = "SBER",
+                    quantity = 1.0, price = 100.0, operationDate = 1L),
+                OperationEntity(id = 2L, assetId = null, operationType = "Продажа", ticker = "SBER",
+                    quantity = 1.0, price = 150.0, operationDate = 2L, sourceKey = "SBER:123456")
+            ),
+            actualQuantities = mapOf("SBER" to 1.0),
+            currentPrices = mapOf("SBER" to 150.0)
+        )
+        assertEquals(100.0, result.costBasis, 0.000001)
+        assertEquals(1.0, result.unmatchedQuantity, 0.000001)
+    }
+
 }
