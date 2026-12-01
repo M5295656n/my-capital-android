@@ -123,12 +123,27 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
         assertTrue((firstFlows.single().importedAt ?: 0L) > previousSnapshotAt)
         assertEquals(50.0, calculateExternalFlow(firstFlows), 0.000001)
 
+        // Existing manual operations still use their operationDate when importedAt is null.
+        dao.insertOperation(
+            OperationEntity(
+                assetId = null,
+                operationType = "Пополнение",
+                ticker = "RUB",
+                quantity = 1.0,
+                price = 10.0,
+                operationDate = previousSnapshotAt + 1_000L
+            )
+        )
+        val mixedFlows = dao.getExternalFlowsSince(previousSnapshotAt)
+        assertEquals(2, mixedFlows.size)
+        assertEquals(60.0, calculateExternalFlow(mixedFlows), 0.000001)
+
         val repeatedImport = repository.importAndReconcileBrokerReport(historicalReport)
         assertEquals(0, repeatedImport.history.imported)
         assertEquals(1, repeatedImport.history.duplicates)
         val flowsAfterReimport = dao.getExternalFlowsSince(previousSnapshotAt)
-        assertEquals(1, flowsAfterReimport.size)
-        assertEquals(50.0, calculateExternalFlow(flowsAfterReimport), 0.000001)
+        assertEquals(2, flowsAfterReimport.size)
+        assertEquals(60.0, calculateExternalFlow(flowsAfterReimport), 0.000001)
     }
 
     @Test
