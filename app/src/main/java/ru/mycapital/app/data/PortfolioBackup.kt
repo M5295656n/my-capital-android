@@ -247,7 +247,8 @@ object PortfolioBackup {
             PortfolioDatabase.MIGRATION_16_17,
             PortfolioDatabase.MIGRATION_17_18,
             PortfolioDatabase.MIGRATION_18_19,
-            PortfolioDatabase.MIGRATION_19_20
+            PortfolioDatabase.MIGRATION_19_20,
+            PortfolioDatabase.MIGRATION_20_21
         ).build()
         try {
             database.openHelper.writableDatabase
