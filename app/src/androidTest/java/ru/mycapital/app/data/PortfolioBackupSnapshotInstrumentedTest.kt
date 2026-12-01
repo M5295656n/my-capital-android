@@ -57,7 +57,7 @@ class PortfolioBackupSnapshotInstrumentedTest {
                         val nameColumn = cursor.getColumnIndexOrThrow("name")
                         var foundImportedAt = false
                         while (cursor.moveToNext()) {
-                            if (cursor.getString(nameColumn) == "importedAt") foundImportedAt = true
+                            if (cursor.getString(nameColumn) == "externalFlowAttributionAt") foundImportedAt = true
                         }
                         assertTrue(foundImportedAt)
                     }
