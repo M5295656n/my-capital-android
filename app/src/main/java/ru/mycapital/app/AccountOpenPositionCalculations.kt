@@ -58,8 +58,13 @@ internal fun calculateAccountOpenPositionResult(
     var costBasis = 0.0
     var marketValue = 0.0
     var quantityGap = 0.0
-    lotsByBook.forEach { (book, lots) ->
-        val ticker = book.ticker
+    val tickers = (lotsByBook.keys.map { it.ticker } + actualQuantities.keys.map { it.uppercase() }).toSet()
+    tickers.forEach { ticker ->
+        // The broker snapshot is an aggregate across accounts/books. Apply it once
+        // per ticker, never once per FIFO book, while preserving lot isolation for sales.
+        val lots = lotsByBook.filterKeys { it.ticker == ticker }
+            .values.flatten()
+            .sortedBy { it.unitCost }
         val knownQuantity = lots.sumOf { it.quantity }
         val actualQuantity = (actualQuantities[ticker] ?: 0.0).coerceAtLeast(0.0)
         val valuedQuantity = minOf(knownQuantity, actualQuantity)
@@ -73,9 +78,6 @@ internal fun calculateAccountOpenPositionResult(
         }
         marketValue += valuedQuantity * (currentPrices[ticker] ?: 0.0).coerceAtLeast(0.0)
         quantityGap += kotlin.math.abs(actualQuantity - knownQuantity)
-    }
-    actualQuantities.forEach { (ticker, quantity) ->
-        if (lotsByBook.keys.none { it.ticker == ticker.uppercase() }) quantityGap += quantity.coerceAtLeast(0.0)
     }
 
     val profit = marketValue - costBasis
