@@ -475,7 +475,10 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     operationDate = flow.date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
                     note = note,
                     sourceKey = scopedSourceKey,
-                    accountId = report.accountId
+                    accountId = report.accountId,
+                    importedAt = if (operationType == "Пополнение" || operationType == "Вывод") {
+                        System.currentTimeMillis()
+                    } else null
                 )
                 // Older app versions used an unscoped key. Respect it during upgrade
                 // so re-importing an old statement cannot create a duplicate.
