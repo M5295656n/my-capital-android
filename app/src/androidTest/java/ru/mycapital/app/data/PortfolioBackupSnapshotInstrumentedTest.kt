@@ -29,7 +29,7 @@ class PortfolioBackupSnapshotInstrumentedTest {
                 SQLiteDatabase.OPEN_READWRITE
             )
             try {
-                previousVersionCopy.execSQL("ALTER TABLE operations DROP COLUMN importedAt")
+                previousVersionCopy.execSQL("ALTER TABLE operations DROP COLUMN externalFlowAttributionAt")
                 previousVersionCopy.version = PORTFOLIO_DATABASE_VERSION - 1
             } finally {
                 previousVersionCopy.close()
