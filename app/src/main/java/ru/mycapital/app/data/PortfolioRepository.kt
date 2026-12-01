@@ -2,6 +2,7 @@ package ru.mycapital.app.data
 
 import androidx.room.withTransaction
 import ru.mycapital.app.fifoTradeBookId
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.util.Locale
@@ -158,14 +159,37 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         val matchedAssets: Int,
         val unmatchedReportAssets: Int,
         val previousCash: Double,
-        val resultingCash: Double
+        val resultingCash: Double,
+        val snapshotApplied: Boolean
     )
+
+    /**
+     * A statement can still contribute missing historical operations when its
+     * period is old, but it must never move the live account snapshot backwards.
+     * broker_cash_opening already records the statement period per account.
+     */
+    private suspend fun recordBrokerCashOpeningIfNotOlder(report: SberBrokerReport): Boolean {
+        val latestPeriodEnd = dao.getBrokerCashOpenings(report.accountId)
+            .mapNotNull { runCatching { LocalDate.parse(it.periodEnd) }.getOrNull() }
+            .maxOrNull()
+        if (latestPeriodEnd != null && report.periodEnd.isBefore(latestPeriodEnd)) return false
+        dao.upsertBrokerCashOpening(
+            BrokerCashOpeningEntity(
+                accountId = report.accountId,
+                periodStart = report.periodStart.toString(),
+                openingCash = report.openingCash,
+                periodEnd = report.periodEnd.toString()
+            )
+        )
+        return true
+    }
 
     suspend fun reconcileBrokerReportSnapshot(report: SberBrokerReport): BrokerSnapshotReconciliationResult {
         var matched = 0
         var unmatched = 0
         var previousCash = 0.0
         var resultingCash = 0.0
+        var snapshotApplied = false
         database.withTransaction {
             if (dao.getBrokerAccount(report.accountId) == null) {
                 dao.upsertBrokerAccount(
@@ -178,6 +202,14 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
             }
             dao.ensureCashBalance(CashBalanceEntity())
             previousCash = dao.getCashBalance() ?: 0.0
+
+            // Importing an old report is useful for missing ledger history, but its
+            // closing balances must not overwrite a newer snapshot for this account.
+            if (!recordBrokerCashOpeningIfNotOlder(report)) {
+                resultingCash = previousCash
+                return@withTransaction
+            }
+            snapshotApplied = true
 
             // Keep one absolute cash snapshot per brokerage agreement. The first
             // imported agreement establishes the baseline; additional agreements
@@ -284,7 +316,8 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
             matchedAssets = matched,
             unmatchedReportAssets = unmatched,
             previousCash = previousCash,
-            resultingCash = resultingCash.coerceAtLeast(0.0)
+            resultingCash = resultingCash.coerceAtLeast(0.0),
+            snapshotApplied = snapshotApplied
         )
     }
 
@@ -346,14 +379,9 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                     )
                 )
             }
-            dao.upsertBrokerCashOpening(
-                BrokerCashOpeningEntity(
-                    accountId = report.accountId,
-                    periodStart = report.periodStart.toString(),
-                    openingCash = report.openingCash,
-                    periodEnd = report.periodEnd.toString()
-                )
-            )
+            // Preserve the newest known statement period even when this import only
+            // contributes older ledger rows.
+            recordBrokerCashOpeningIfNotOlder(report)
             val assetsByTicker = dao.getAssets().groupBy { normalizeAssetTicker(it.ticker) }
                 .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
                 .toMap()

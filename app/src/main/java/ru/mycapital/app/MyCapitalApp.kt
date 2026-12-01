@@ -215,10 +215,16 @@ internal fun MyCapitalApp() {
                         val result = brokerReportImportCoordinator.importAndReconcile(reportToImport)
                         val snapshot = result.reconciliation
                         val history = result.history
-                        importResultMessage =
-                            "Отчёт ${reportToImport.accountId} обработан полностью. " +
+                        val snapshotMessage = if (snapshot.snapshotApplied) {
                             "Сверено позиций: ${snapshot.matchedAssets}; не сопоставлено: ${snapshot.unmatchedReportAssets}. " +
-                            "Общий денежный остаток: ${money(snapshot.resultingCash)} ₽. " +
+                                "Общий денежный остаток: ${money(snapshot.resultingCash)} ₽. "
+                        } else {
+                            "Снимок остатков не применён: загруженный отчёт старее уже сохранённого. " +
+                                "Текущие остатки денег и бумаг оставлены без изменений. "
+                        }
+                        importResultMessage =
+                            "История отчёта ${reportToImport.accountId} обработана. " +
+                            snapshotMessage +
                             "Добавлено операций: ${history.imported}; выплат: ${history.payoutsImported}; " +
                             "дубликатов пропущено: ${history.duplicates}; неисполненных сделок пропущено: ${history.unsettledSkipped}."
                         importedReport = null

@@ -1,0 +1,133 @@
+package ru.mycapital.app.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.time.LocalDate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class BrokerReportSnapshotOrderingInstrumentedTest {
+    private lateinit var database: PortfolioDatabase
+    private lateinit var repository: PortfolioRepository
+    private lateinit var dao: PortfolioDao
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, PortfolioDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        dao = database.portfolioDao()
+        repository = PortfolioRepository(database)
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun olderReportImportsMissingHistoryButCannotOverwriteNewerCashOrPositions() = runBlocking {
+        val newer = report(
+            periodStart = LocalDate.parse("2026-11-01"),
+            periodEnd = LocalDate.parse("2026-11-30"),
+            closingCash = 200.0,
+            quantity = 5.0
+        )
+        val newerResult = repository.importAndReconcileBrokerReport(newer)
+        assertTrue(newerResult.reconciliation.snapshotApplied)
+        assertEquals(200.0, dao.getCashBalance()!!, 0.000001)
+        assertEquals(5.0, dao.getAssetByTicker("ABC")!!.quantity, 0.000001)
+
+        val older = report(
+            periodStart = LocalDate.parse("2026-10-01"),
+            periodEnd = LocalDate.parse("2026-10-31"),
+            closingCash = 50.0,
+            quantity = 2.0,
+            cashFlows = listOf(
+                BrokerReportCashFlow(
+                    date = LocalDate.parse("2026-10-15"),
+                    description = "Зачисление д/с",
+                    credit = 50.0,
+                    debit = 0.0,
+                    rowKey = "SBER:CASH:2026-10-15:deposit:50"
+                )
+            )
+        )
+        val olderResult = repository.importAndReconcileBrokerReport(older)
+
+        assertFalse(olderResult.reconciliation.snapshotApplied)
+        assertEquals(200.0, olderResult.reconciliation.resultingCash, 0.000001)
+        assertEquals(200.0, dao.getCashBalance()!!, 0.000001)
+        assertEquals(5.0, dao.getAssetByTicker("ABC")!!.quantity, 0.000001)
+        // Historical ledger rows are still imported from the older report.
+        assertEquals(1, olderResult.history.imported)
+        assertEquals(1, dao.observeOperations().first().size)
+        // The latest known report period remains the November statement.
+        assertEquals(
+            listOf("2026-11-30"),
+            dao.getBrokerCashOpenings("403RY0J").map { it.periodEnd }
+        )
+    }
+
+    @Test
+    fun correctedReportForSamePeriodCanRefreshSnapshot() = runBlocking {
+        val first = report(
+            periodStart = LocalDate.parse("2026-11-01"),
+            periodEnd = LocalDate.parse("2026-11-30"),
+            closingCash = 200.0,
+            quantity = 5.0
+        )
+        repository.importAndReconcileBrokerReport(first)
+
+        val corrected = first.copy(
+            closingCash = 210.0,
+            assets = first.assets.map { it.copy(closingQuantity = 6.0, closingValue = 72.0) }
+        )
+        val result = repository.importAndReconcileBrokerReport(corrected)
+
+        assertTrue(result.reconciliation.snapshotApplied)
+        assertEquals(210.0, dao.getCashBalance()!!, 0.000001)
+        assertEquals(6.0, dao.getAssetByTicker("ABC")!!.quantity, 0.000001)
+    }
+
+    private fun report(
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        closingCash: Double,
+        quantity: Double,
+        cashFlows: List<BrokerReportCashFlow> = emptyList()
+    ) = SberBrokerReport(
+        accountId = "403RY0J",
+        periodStart = periodStart,
+        periodEnd = periodEnd,
+        openingCash = 100.0,
+        cashCredits = cashFlows.sumOf { it.credit },
+        cashDebits = cashFlows.sumOf { it.debit },
+        closingCash = closingCash,
+        assets = listOf(
+            BrokerReportAsset(
+                name = "ABC",
+                ticker = "ABC",
+                isin = "RU000A",
+                openingQuantity = quantity,
+                closingQuantity = quantity,
+                closingPrice = 12.0,
+                closingValue = quantity * 12.0,
+                assetType = "Акция"
+            )
+        ),
+        cashFlows = cashFlows,
+        trades = emptyList()
+    )
+}
