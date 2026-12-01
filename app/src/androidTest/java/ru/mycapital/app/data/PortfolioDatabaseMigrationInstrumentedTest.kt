@@ -160,7 +160,7 @@ class PortfolioDatabaseMigrationInstrumentedTest {
             assertEquals(null, oldOperation.single().sourceKey)
             assertEquals(null, oldOperation.single().accountId)
             assertEquals(null, oldOperation.single().settlementDate)
-            assertEquals(null, oldOperation.single().importedAt)
+            assertEquals(null, oldOperation.single().externalFlowAttributionAt)
             assertEquals(123.45, dao.getCashBalance()!!, 0.000001)
             assertEquals(0, dao.getBrokerAccountCashAccounts().size)
             assertEquals(0, dao.getBrokerAccountAssets("403RY0J").size)
