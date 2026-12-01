@@ -181,7 +181,10 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
             .mapNotNull { opening ->
                 runCatching { LocalDate.parse(opening.periodEnd) }.getOrNull()?.let { it to opening }
             }
-            .maxByOrNull { it.first }
+            .maxWithOrNull(
+                compareBy<Pair<LocalDate, BrokerCashOpeningEntity>> { it.first }
+                    .thenBy { it.second.importedAt }
+            )
         val latestPeriodEnd = latestOpening?.first
         if (latestPeriodEnd != null && report.periodEnd.isBefore(latestPeriodEnd)) {
             return BrokerCashOpeningDecision(
