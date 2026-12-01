@@ -22,6 +22,7 @@ import ru.mycapital.app.data.PortfolioCompositionSnapshotEntity
 import ru.mycapital.app.data.PortfolioDao
 import ru.mycapital.app.data.PortfolioSnapshotEntity
 import ru.mycapital.app.data.calculateReceivedPayoutTotals
+import ru.mycapital.app.data.normalizeAssetTicker
 
 @Composable
 internal fun AnalyticsScreen(
@@ -39,12 +40,16 @@ internal fun AnalyticsScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedAccountId by remember { mutableStateOf(ALL_HISTORY_ACCOUNTS) }
-    val assetsByTicker = remember(assets) { assets.associateBy { it.ticker.trim().uppercase() } }
+    val uniqueAssetsByTicker = remember(assets) {
+        assets.groupBy { normalizeAssetTicker(it.ticker) }
+            .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
+            .toMap()
+    }
     val analyticsAssets = remember(assets, accountAssets, selectedAccountId) {
         if (selectedAccountId == ALL_HISTORY_ACCOUNTS) assets
         else accountAssets.asSequence()
             .filter { it.accountId == selectedAccountId && it.quantity > 0.0 }
-            .mapNotNull { position -> assetsByTicker[position.ticker.trim().uppercase()]?.copy(quantity = position.quantity) }
+            .mapNotNull { position -> uniqueAssetsByTicker[normalizeAssetTicker(position.ticker)]?.copy(quantity = position.quantity) }
             .sortedBy { it.assetType + it.ticker }
             .toList()
     }
@@ -54,17 +59,16 @@ internal fun AnalyticsScreen(
         if (selectedAccountId == ALL_HISTORY_ACCOUNTS) operations
         else operations.filter { historyAccountId(it) == selectedAccountId }
     }
-    val analyticsHistoryAssets = remember(assets, analyticsAssets, analyticsOperations, selectedAccountId) {
-        val currentByTicker = analyticsAssets.associateBy { it.ticker.trim().uppercase() }
-        val allByTicker = assets.associateBy { it.ticker.trim().uppercase() }
+    val analyticsHistoryAssets = remember(assets, analyticsAssets, analyticsOperations, uniqueAssetsByTicker) {
+        val currentTickers = analyticsAssets.mapNotNull { normalizeAssetTicker(it.ticker) }.toSet()
         val historicalTickers = analyticsOperations.asSequence()
             .filter { it.operationType == "Покупка" || it.operationType == "Продажа" }
-            .mapNotNull { it.ticker?.trim()?.uppercase()?.takeIf(String::isNotBlank) }
+            .mapNotNull { operation -> normalizeAssetTicker(operation.ticker) }
             .toSet()
-        val tickers = currentByTicker.keys + historicalTickers
-        tickers.mapNotNull { ticker ->
-            currentByTicker[ticker] ?: allByTicker[ticker]?.copy(quantity = 0.0)
-        }.sortedBy { it.ticker }
+        val historicalOnlyAssets = (historicalTickers - currentTickers).mapNotNull { ticker ->
+            uniqueAssetsByTicker[ticker]?.copy(quantity = 0.0)
+        }
+        (analyticsAssets + historicalOnlyAssets).sortedBy { it.ticker }
     }
     var analyticsMarketHistory by remember { mutableStateOf(PortfolioMarketHistoryResult(emptyList(), null, emptyList())) }
     var analyticsHistoryLoading by remember { mutableStateOf(false) }
@@ -92,7 +96,7 @@ internal fun AnalyticsScreen(
     }
     val analyticsMarketValue = analyticsAssets.sumOf { (it.quantity * it.currentPrice).coerceAtLeast(0.0) }
     val selectedTickers = remember(accountAssets, selectedAccountId) {
-        accountAssets.filter { it.accountId == selectedAccountId && it.quantity > 0.0 }.map { it.ticker.uppercase() }.toSet()
+        accountAssets.filter { it.accountId == selectedAccountId && it.quantity > 0.0 }.mapNotNull { normalizeAssetTicker(it.ticker) }.toSet()
     }
     val analyticsPayouts = remember(payouts, selectedAccountId, selectedTickers) {
         if (selectedAccountId == ALL_HISTORY_ACCOUNTS) payouts
