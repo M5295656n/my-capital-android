@@ -32,7 +32,9 @@ data class OperationEntity(
     val accountId: String? = null,
     // Cash settlement may occur after the trade date (notably for bonds).
     // Null preserves legacy/manual operation behavior.
-    val settlementDate: Long? = null
+    val settlementDate: Long? = null,
+    // Import time distinguishes newly imported historical cash flows from actual cash flows on that date.
+    val importedAt: Long? = null
 )
 
 @Entity(tableName = "payouts", indices = [Index(value = ["sourceKey"], unique = true)])
