@@ -431,5 +431,67 @@ class BrokerReportRepositoryInstrumentedTest {
         dealNumber = number,
         status = status
     )
+
+    @Test
+    fun reimportCorrectsLegacyTradeTimestampSoSameDayDepositAppearsFirst() = runBlocking {
+        val date = LocalDate.parse("2026-11-12")
+        val depositTimestamp = date.atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        val tradeTime = "19:36:44"
+        val expectedTradeTimestamp = brokerTradeTimestamp(date, tradeTime)
+
+        // Simulate an older app import: the purchase was stored at midnight and
+        // therefore had an earlier database ID than the deposit imported later.
+        dao.insertOperation(
+            OperationEntity(
+                assetId = null,
+                operationType = "Покупка",
+                ticker = "SU26246RMFS7",
+                quantity = 3.0,
+                price = 805.59,
+                commission = 1.66,
+                operationDate = depositTimestamp,
+                note = "Старая запись импорта",
+                sourceKey = "SBER:18096556336",
+                accountId = "S25F9ZU"
+            )
+        )
+
+        val report = report(
+            accountId = "S25F9ZU",
+            cashFlows = listOf(
+                BrokerReportCashFlow(
+                    date = date,
+                    description = "Зачисление д/с",
+                    credit = 2_500.0,
+                    debit = 0.0,
+                    rowKey = "SBER:CASH:2026-11-12:Зачисление д/с:2500.0:0.0:0"
+                )
+            ),
+            trades = listOf(
+                trade("18096556336", "И").copy(
+                    tradeDate = date,
+                    settlementDate = LocalDate.parse("2026-11-13"),
+                    time = tradeTime,
+                    ticker = "SU26246RMFS7",
+                    quantity = 3.0,
+                    price = 805.59,
+                    grossAmount = 2_416.77,
+                    brokerFee = 1.45,
+                    exchangeFee = 0.21
+                )
+            )
+        )
+
+        val result = repository.importBrokerReportHistory(report)
+        val operations = dao.getOperationsForAccount("S25F9ZU")
+
+        assertEquals(1, result.imported)
+        assertEquals(1, result.duplicates)
+        assertEquals(listOf("Пополнение", "Покупка"), operations.map { it.operationType })
+        assertEquals(expectedTradeTimestamp, operations.single { it.operationType == "Покупка" }.operationDate)
+        assertEquals(depositTimestamp, operations.single { it.operationType == "Пополнение" }.operationDate)
+    }
+
+
 }
 
