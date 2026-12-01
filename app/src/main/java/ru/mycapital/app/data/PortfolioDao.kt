@@ -177,7 +177,7 @@ interface PortfolioDao {
     @Query("UPDATE portfolio_snapshots SET externalFlow = externalFlow + :amount WHERE dateKey = :dateKey")
     suspend fun addExternalFlowToPortfolioSnapshot(dateKey: String, amount: Double)
 
-    @Query("SELECT * FROM operations WHERE COALESCE(externalFlowAttributionAt, operationDate) > :afterTimestamp AND (operationType = 'Пополнение' OR operationType = 'Вывод') ORDER BY COALESCE(importedAt, operationDate) ASC, id ASC")
+    @Query("SELECT * FROM operations WHERE COALESCE(externalFlowAttributionAt, operationDate) > :afterTimestamp AND (operationType = 'Пополнение' OR operationType = 'Вывод') ORDER BY COALESCE(externalFlowAttributionAt, operationDate) ASC, id ASC")
     suspend fun getExternalFlowsSince(afterTimestamp: Long): List<OperationEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
