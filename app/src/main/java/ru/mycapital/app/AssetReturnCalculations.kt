@@ -89,7 +89,6 @@ internal fun calculateRedeemedPositionCostBasis(
         if (!asset.quantity.isFinite() || asset.quantity < -epsilon || asset.quantity > epsilon) {
             return@forEach
         }
-        val ticker = asset.ticker.trim().uppercase()
         val hasReceivedPrincipalReturn = payouts.any { payout ->
             val belongs = belongsToAsset(asset, assets, payout.assetId, payout.ticker)
             val type = payout.payoutType.trim().lowercase(java.util.Locale.ROOT)
