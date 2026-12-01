@@ -21,7 +21,7 @@ internal fun calculateRealizedTradingResult(
     operations: List<OperationEntity>
 ): RealizedTradingResult {
     data class Lot(var quantity: Double, val unitCost: Double)
-    data class TradeBookKey(val accountId: String?, val ticker: String)
+    data class TradeBookKey(val bookId: String, val ticker: String)
 
     val lotsByBook = mutableMapOf<TradeBookKey, ArrayDeque<Lot>>()
     var profit = 0.0
@@ -51,7 +51,7 @@ internal fun calculateRealizedTradingResult(
             }
 
             val key = TradeBookKey(
-                accountId = operation.accountId?.takeIf { it.isNotBlank() } ?: brokerAccountIdFromTradeSourceKey(operation.sourceKey),
+                bookId = fifoTradeBookId(operation),
                 ticker = ticker
             )
             val lots = lotsByBook.getOrPut(key) { ArrayDeque() }
