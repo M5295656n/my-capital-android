@@ -13,6 +13,7 @@ import ru.mycapital.app.data.BrokerAccountCashEntity
 import ru.mycapital.app.data.BrokerAccountEntity
 import ru.mycapital.app.data.MarketCalendarItemEntity
 import ru.mycapital.app.data.PayoutEntity
+import ru.mycapital.app.data.normalizeAssetTicker
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,20 +31,24 @@ internal fun EventsScreen(
 ) {
     var selectedAccountId by remember { mutableStateOf(ALL_HISTORY_ACCOUNTS) }
     var accountMenuExpanded by remember { mutableStateOf(false) }
-    val assetsByTicker = remember(assets) { assets.associateBy { it.ticker.trim().uppercase() } }
+    val assetsByTicker = remember(assets) {
+        assets.groupBy { normalizeAssetTicker(it.ticker) }
+            .mapNotNull { (ticker, matches) -> matches.singleOrNull()?.let { ticker to it } }
+            .toMap()
+    }
     val selectedAssets = remember(assets, accountAssets, selectedAccountId) {
         if (selectedAccountId == ALL_HISTORY_ACCOUNTS) assets
         else accountAssets.asSequence()
             .filter { it.accountId == selectedAccountId && it.quantity > 0.0 }
-            .mapNotNull { position -> assetsByTicker[position.ticker.trim().uppercase()]?.copy(quantity = position.quantity) }
+            .mapNotNull { position -> assetsByTicker[normalizeAssetTicker(position.ticker)]?.copy(quantity = position.quantity) }
             .sortedBy { it.assetType + it.ticker }
             .toList()
     }
     val selectedCash = if (selectedAccountId == ALL_HISTORY_ACCOUNTS) cashBalance
         else accountCash.firstOrNull { it.accountId == selectedAccountId }?.balance ?: 0.0
     val selectedTickers = remember(accountAssets, selectedAccountId) {
-        if (selectedAccountId == ALL_HISTORY_ACCOUNTS) assets.filter { it.quantity > 0.0 }.map { it.ticker.uppercase() }.toSet()
-        else accountAssets.filter { it.accountId == selectedAccountId && it.quantity > 0.0 }.map { it.ticker.uppercase() }.toSet()
+        if (selectedAccountId == ALL_HISTORY_ACCOUNTS) assets.filter { it.quantity > 0.0 }.map { normalizeAssetTicker(it.ticker) }.toSet()
+        else accountAssets.filter { it.accountId == selectedAccountId && it.quantity > 0.0 }.map { normalizeAssetTicker(it.ticker) }.toSet()
     }
     val selectedPayouts = remember(payouts, selectedAccountId, selectedTickers) {
         if (selectedAccountId == ALL_HISTORY_ACCOUNTS) payouts
@@ -57,7 +62,7 @@ internal fun EventsScreen(
         if (selectedAccountId == ALL_HISTORY_ACCOUNTS) marketCalendarItems
         else marketCalendarItems.filter { item ->
             item.category == "ECONOMY" || item.relatedTickers.isBlank() ||
-                item.relatedTickers.split(",").any { it.trim().uppercase() in selectedTickers }
+                item.relatedTickers.split(",").any { normalizeAssetTicker(it) in selectedTickers }
         }
     }
     val selectedAccountLabel = if (selectedAccountId == ALL_HISTORY_ACCOUNTS) "Все счета"
