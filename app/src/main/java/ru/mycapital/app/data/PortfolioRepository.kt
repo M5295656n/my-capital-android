@@ -160,19 +160,33 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         val unmatchedReportAssets: Int,
         val previousCash: Double,
         val resultingCash: Double,
-        val snapshotApplied: Boolean
+        val snapshotApplied: Boolean,
+        val attributeExternalFlowsAtImport: Boolean
+    )
+
+    private data class BrokerCashOpeningDecision(
+        val snapshotApplied: Boolean,
+        val attributeExternalFlowsAtImport: Boolean
     )
 
     /**
-     * A statement can still contribute missing historical operations when its
-     * period is old, but it must never move the live account snapshot backwards.
-     * broker_cash_opening already records the statement period per account.
+     * A statement can contribute missing history even when stale, but only a
+     * first/newer statement may attribute its newly imported cash flows to today.
+     * Re-reading the same period must not count cash flows already reflected in
+     * that period's previously applied closing balance a second time.
      */
-    private suspend fun recordBrokerCashOpeningIfNotOlder(report: SberBrokerReport): Boolean {
+    private suspend fun recordBrokerCashOpeningIfNotOlder(report: SberBrokerReport): BrokerCashOpeningDecision {
         val latestPeriodEnd = dao.getBrokerCashOpenings(report.accountId)
             .mapNotNull { runCatching { LocalDate.parse(it.periodEnd) }.getOrNull() }
             .maxOrNull()
-        if (latestPeriodEnd != null && report.periodEnd.isBefore(latestPeriodEnd)) return false
+        if (latestPeriodEnd != null && report.periodEnd.isBefore(latestPeriodEnd)) {
+            return BrokerCashOpeningDecision(
+                snapshotApplied = false,
+                attributeExternalFlowsAtImport = false
+            )
+        }
+        val attributeExternalFlowsAtImport =
+            latestPeriodEnd == null || report.periodEnd.isAfter(latestPeriodEnd)
         dao.upsertBrokerCashOpening(
             BrokerCashOpeningEntity(
                 accountId = report.accountId,
@@ -181,7 +195,10 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                 periodEnd = report.periodEnd.toString()
             )
         )
-        return true
+        return BrokerCashOpeningDecision(
+            snapshotApplied = true,
+            attributeExternalFlowsAtImport = attributeExternalFlowsAtImport
+        )
     }
 
     suspend fun reconcileBrokerReportSnapshot(report: SberBrokerReport): BrokerSnapshotReconciliationResult {
@@ -190,6 +207,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         var previousCash = 0.0
         var resultingCash = 0.0
         var snapshotApplied = false
+        var attributeExternalFlowsAtImport = false
         database.withTransaction {
             if (dao.getBrokerAccount(report.accountId) == null) {
                 dao.upsertBrokerAccount(
@@ -205,11 +223,13 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
 
             // Importing an old report is useful for missing ledger history, but its
             // closing balances must not overwrite a newer snapshot for this account.
-            if (!recordBrokerCashOpeningIfNotOlder(report)) {
+            val openingDecision = recordBrokerCashOpeningIfNotOlder(report)
+            if (!openingDecision.snapshotApplied) {
                 resultingCash = previousCash
                 return@withTransaction
             }
             snapshotApplied = true
+            attributeExternalFlowsAtImport = openingDecision.attributeExternalFlowsAtImport
 
             // Keep one absolute cash snapshot per brokerage agreement. The first
             // imported agreement establishes the baseline; additional agreements
@@ -317,7 +337,8 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
             unmatchedReportAssets = unmatched,
             previousCash = previousCash,
             resultingCash = resultingCash.coerceAtLeast(0.0),
-            snapshotApplied = snapshotApplied
+            snapshotApplied = snapshotApplied,
+            attributeExternalFlowsAtImport = attributeExternalFlowsAtImport
         )
     }
 
@@ -336,7 +357,7 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
         val reconciliation = reconcileBrokerReportSnapshot(report)
         val history = importBrokerReportHistory(
             report,
-            attributeExternalFlowsAtImport = reconciliation.snapshotApplied
+            attributeExternalFlowsAtImport = reconciliation.attributeExternalFlowsAtImport
         )
         BrokerReportImportAndReconciliationResult(reconciliation, history)
     }
