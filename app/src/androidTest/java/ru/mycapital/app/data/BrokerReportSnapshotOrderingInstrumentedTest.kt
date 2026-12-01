@@ -179,7 +179,7 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
         )
         repository.importAndReconcileBrokerReport(newer)
         val newerSnapshotImportedAt = dao.getBrokerCashOpenings("403RY0J").single().importedAt
-        val alreadyCapturedAt = newerSnapshotImportedAt + 1_000L
+        val alreadyCapturedAt = newerSnapshotImportedAt
         dao.insertPortfolioSnapshot(
             PortfolioSnapshotEntity(
                 dateKey = "2026-12-01",
