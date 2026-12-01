@@ -3,6 +3,7 @@ package ru.mycapital.app.data
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import java.time.LocalDate
 import org.junit.Test
 
@@ -60,9 +61,9 @@ class BrokerTradeImportRuleTest {
                     quantity = 1.0, price = 150.0, operationDate = 2L
                 )
             ),
-            expectedQuantity = 2.0
+            expectedQuantity = 1.0
         )
-        assertEquals(100.0, result!!, 0.000001)
+        assertNull(result)
     }
 
 }
