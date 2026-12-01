@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -78,6 +79,56 @@ class BrokerReportSnapshotOrderingInstrumentedTest {
             listOf("2026-11-30"),
             dao.getBrokerCashOpenings("403RY0J").map { it.periodEnd }
         )
+    }
+
+    @Test
+    fun lateImportedHistoricalDepositIsCountedOnImportTimelineAndOnlyOnce() = runBlocking {
+        val previousSnapshotAt = LocalDate.parse("2026-11-01")
+            .atStartOfDay()
+            .toInstant(ZoneOffset.UTC)
+            .toEpochMilli()
+        dao.insertPortfolioSnapshot(
+            PortfolioSnapshotEntity(
+                dateKey = "2026-11-01",
+                capturedAt = previousSnapshotAt,
+                assetsValue = 0.0,
+                cashValue = 100.0,
+                totalValue = 100.0
+            )
+        )
+
+        val historicalReport = report(
+            periodStart = LocalDate.parse("2026-10-01"),
+            periodEnd = LocalDate.parse("2026-10-31"),
+            closingCash = 150.0,
+            quantity = 5.0,
+            cashFlows = listOf(
+                BrokerReportCashFlow(
+                    date = LocalDate.parse("2026-10-15"),
+                    description = "Зачисление д/с",
+                    credit = 50.0,
+                    debit = 0.0,
+                    rowKey = "SBER:CASH:2026-10-15:deposit:50"
+                )
+            )
+        )
+
+        val firstImport = repository.importAndReconcileBrokerReport(historicalReport)
+        assertTrue(firstImport.reconciliation.snapshotApplied)
+        assertEquals(1, firstImport.history.imported)
+
+        val firstFlows = dao.getExternalFlowsSince(previousSnapshotAt)
+        assertEquals(1, firstFlows.size)
+        assertTrue(firstFlows.single().operationDate < previousSnapshotAt)
+        assertTrue((firstFlows.single().importedAt ?: 0L) > previousSnapshotAt)
+        assertEquals(50.0, calculateExternalFlow(firstFlows), 0.000001)
+
+        val repeatedImport = repository.importAndReconcileBrokerReport(historicalReport)
+        assertEquals(0, repeatedImport.history.imported)
+        assertEquals(1, repeatedImport.history.duplicates)
+        val flowsAfterReimport = dao.getExternalFlowsSince(previousSnapshotAt)
+        assertEquals(1, flowsAfterReimport.size)
+        assertEquals(50.0, calculateExternalFlow(flowsAfterReimport), 0.000001)
     }
 
     @Test
