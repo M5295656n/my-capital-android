@@ -2,8 +2,12 @@
 
 ## Status
 
-Architecture baseline for the feature branch `feature/read-only-chatgpt-sync`.
-No production endpoint, credentials, or user portfolio data are committed here.
+Implementation is in progress on `feature/read-only-chatgpt-sync`; `main` is unchanged.
+The private Supabase schema, restricted SQL gateway, and four Edge Functions are deployed.
+Android snapshot mapping, Android Keystore token storage, upload client, WorkManager scheduling,
+pairing UI, disconnect UI, and an instrumented data-minimization test are committed to this branch.
+No user portfolio snapshot, pairing code, or plaintext credential has been created or uploaded.
+The Android branch has not yet passed CI and no APK has been built.
 
 ## Goal
 
@@ -15,10 +19,45 @@ Allow ChatGPT to request the latest MyCapital portfolio snapshot and selected hi
 - Android builds a versioned, allow-listed DTO snapshot; it must never upload the raw Room database or backup archive.
 - A Supabase project stores the latest snapshot and bounded history in private tables.
 - An authenticated upload endpoint accepts writes from the user's registered app only.
-- A separate read-only MCP endpoint exposes portfolio tools to ChatGPT.
+- A separate bearer-authenticated read endpoint exposes the latest snapshot; a ChatGPT MCP/custom-connector layer remains subject to plan and connector availability.
 - ChatGPT receives no write-capable credential and no endpoint can place broker orders or mutate the local portfolio.
 
 Supabase is the proposed backend because it offers managed Postgres and Edge Functions. Deployment and plan limits must be confirmed in the user's own account before enabling sync. Do not create paid resources or exceed a free-tier quota without explicit approval.
+
+
+## Deployed backend
+
+Project ref: `apsqpdkmqfzetcevlxnw` (EU West / Frankfurt).
+
+Private schema: `mycapital_private`. Tables:
+- `portfolio_snapshots` — bounded latest snapshot history (retains 30 newest rows);
+- `app_devices` — device-specific upload token hashes and revocation state;
+- `chatgpt_read_tokens` — separate read-only token hashes and revocation state;
+- `device_pairing_codes` — one-time pairing code hashes and expiry.
+
+RLS is enabled on all four tables. No direct grants are given to `anon` or `authenticated`.
+Public-schema SQL gateway functions are executable only by `service_role`; Edge Functions use the
+server-side Supabase secret key and never expose it to Android.
+
+Deployed functions:
+- `mycapital-pair-device` — consumes a one-time 256-bit pairing code and returns a one-time upload token;
+- `mycapital-upload-snapshot` — validates the strict allow-list, byte limit and SHA-256, then stores the snapshot;
+- `mycapital-read-portfolio` — returns the newest snapshot and stale-data metadata using a separate read token;
+- `mycapital-disconnect-device` — revokes the app token and deletes cloud snapshots.
+
+All custom-token functions use `verify_jwt=false` because they validate their own high-entropy bearer token.
+The database RPC gateway rejects direct execution by `anon` and `authenticated`.
+
+## Android implementation
+
+- `PortfolioSyncSnapshotBuilder` emits JSON schema version 1 and omits Room IDs, broker account IDs,
+  source keys, notes, account names, and arbitrary free text.
+- The snapshot is capped at 1 MiB; operations, payouts and history are bounded.
+- `PortfolioSyncTokenStore` encrypts the app upload token with AES-GCM using Android Keystore.
+- `PortfolioSyncWorker` uploads only when the user has paired; network-required WorkManager jobs retry with backoff.
+- A debounced upload is scheduled 15 minutes after observed portfolio data changes; a daily periodic sync is also scheduled.
+- The app's disconnect action revokes the device and deletes cloud snapshots; local Room data remains unchanged.
+- The instrumented snapshot test checks that private/local-only fields are absent and verifies the checksum.
 
 ## Data minimization
 
@@ -59,12 +98,12 @@ Never upload:
 
 ## Delivery phases
 
-1. Add DTO mapping and deterministic serialization tests in Android; no Room schema migration should be needed.
-2. Add secure opt-in pairing, token storage, upload client, and WorkManager sync.
-3. Deploy private Supabase tables and authenticated Edge Functions using the user's connected Supabase project.
-4. Add an MCP read-only endpoint and connect it in ChatGPT, subject to connector availability in the user's ChatGPT plan.
-5. Validate isolation, revocation, stale-data handling, and read-only guarantees; increment Android versionCode/versionName before every APK build.
-6. Merge only after CI passes and the user receives a signed APK with the established signing certificate.
+1. [Implemented; CI pending] Add DTO mapping and instrumented data-minimization tests; no Room schema migration is required.
+2. [Implemented; CI pending] Add opt-in pairing UI, Android Keystore token storage, upload client, WorkManager sync and disconnect control.
+3. [Deployed] Create private Supabase tables, restricted SQL gateway and authenticated custom-token Edge Functions.
+4. [Pending] Provision a one-time pairing code and separate ChatGPT read token; determine the supported ChatGPT connector/MCP route for the user's plan.
+5. [Pending] Validate end-to-end pairing, uploads, revocation, stale-data handling and read-only access.
+6. [Pending] Merge only after CI passes and provide a signed APK using the established signing certificate.
 
 ## Acceptance criteria
 
