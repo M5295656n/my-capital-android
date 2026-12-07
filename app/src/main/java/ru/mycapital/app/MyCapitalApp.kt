@@ -227,6 +227,25 @@ internal fun MyCapitalApp() {
                         PortfolioSyncScheduler.enqueueNow(context)
                         syncMessage = "Синхронизация поставлена в очередь."
                     },
+                    onDisconnectSync = {
+                        val token = PortfolioSyncTokenStore.readToken(context)
+                        scope.launch {
+                            try {
+                                if (token != null) {
+                                    withContext(Dispatchers.IO) { PortfolioSyncApi.disconnect(token) }
+                                }
+                                withContext(Dispatchers.IO) {
+                                    PortfolioSyncScheduler.cancel(context)
+                                    PortfolioSyncTokenStore.clear(context)
+                                }
+                                syncConnected = false
+                                syncLastSuccessAt = 0L
+                                syncMessage = "Устройство отключено, облачные снимки удалены. Локальный портфель не затронут."
+                            } catch (error: Exception) {
+                                syncMessage = error.message ?: "Не удалось отключить синхронизацию."
+                            }
+                        }
+                    },
                     modifier = Modifier.padding(padding)
                 )
             }
