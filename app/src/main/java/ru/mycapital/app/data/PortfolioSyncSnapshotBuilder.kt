@@ -48,6 +48,25 @@ internal object PortfolioSyncSnapshotBuilder {
             ) { "В портфеле обнаружены некорректные данные позиции." }
         }
 
+        operations.forEach {
+            require(it.quantity.isFinite() && it.price.isFinite() && it.commission.isFinite()) {
+                "В истории операций обнаружены некорректные числовые данные."
+            }
+        }
+        payouts.forEach {
+            require(
+                it.amountPerUnit.isFinite() && it.quantity.isFinite() &&
+                    it.totalAmount.isFinite() && it.taxAmount.isFinite() &&
+                    (it.reportedNetAmount == null || it.reportedNetAmount.isFinite())
+            ) { "В истории выплат обнаружены некорректные числовые данные." }
+        }
+        history.forEach {
+            require(
+                it.assetsValue.isFinite() && it.cashValue.isFinite() &&
+                    it.totalValue.isFinite() && it.externalFlow.isFinite()
+            ) { "В истории портфеля обнаружены некорректные числовые данные." }
+        }
+
         val assetsValue = assets.sumOf { it.quantity * it.currentPrice }
         val totalValue = assetsValue + cash
         require(assetsValue.isFinite() && totalValue.isFinite()) {
