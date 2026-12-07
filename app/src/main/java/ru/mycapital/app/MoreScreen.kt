@@ -40,10 +40,12 @@ internal fun MoreScreen(
     isPairingSync: Boolean,
     onPairSync: (String) -> Unit,
     onSyncNow: () -> Unit,
+    onDisconnectSync: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showPairDialog by remember { mutableStateOf(false) }
     var pairingCode by remember { mutableStateOf("") }
+    var showDisconnectDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -132,12 +134,37 @@ internal fun MoreScreen(
                     Button(onClick = onSyncNow, modifier = Modifier.fillMaxWidth()) {
                         Text("Синхронизировать сейчас")
                     }
+                    TextButton(
+                        onClick = { showDisconnectDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Отключить и удалить облачную копию")
+                    }
                 } else {
                     Button(onClick = { showPairDialog = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (isPairingSync) "Подключаю…" else "Подключить ChatGPT")
                     }
                 }
             }
+        }
+
+        if (showDisconnectDialog) {
+            AlertDialog(
+                onDismissRequest = { showDisconnectDialog = false },
+                title = { Text("Отключить синхронизацию?") },
+                text = {
+                    Text("Токен этого устройства будет отозван, а все облачные снимки портфеля удалены. Локальные данные приложения не изменятся.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showDisconnectDialog = false
+                        onDisconnectSync()
+                    }) { Text("Отключить и удалить") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDisconnectDialog = false }) { Text("Отмена") }
+                }
+            )
         }
 
         if (showPairDialog) {
