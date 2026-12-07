@@ -38,6 +38,17 @@ internal object PortfolioSyncScheduler {
         )
     }
 
+    fun enqueueAfterPortfolioChange(context: Context) {
+        val request = OneTimeWorkRequestBuilder<PortfolioSyncWorker>()
+            .setInitialDelay(15, TimeUnit.MINUTES)
+            .setConstraints(networkConstraints())
+            .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            IMMEDIATE_NAME, ExistingWorkPolicy.REPLACE, request
+        )
+    }
+
     fun cancel(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_NAME)
         WorkManager.getInstance(context).cancelUniqueWork(IMMEDIATE_NAME)
