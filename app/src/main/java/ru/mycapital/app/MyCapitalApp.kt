@@ -56,6 +56,9 @@ internal fun MyCapitalApp() {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val operations by dao.observeOperations().collectAsState(initial = emptyList())
     val payouts by dao.observePayouts().collectAsState(initial = emptyList())
+    LaunchedEffect(assets, operations, payouts, cashBalance, syncConnected) {
+        if (syncConnected) PortfolioSyncScheduler.enqueueAfterPortfolioChange(context)
+    }
     val marketCalendarItems by dao.observeMarketCalendarItems().collectAsState(initial = emptyList())
     val portfolioHistory = rememberPortfolioMarketHistoryState(
         assets = assets,
