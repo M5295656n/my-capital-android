@@ -10,6 +10,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -30,8 +34,19 @@ internal fun MoreScreen(
     onExportData: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenEvents: () -> Unit,
+    syncConnected: Boolean,
+    syncLastSuccessAt: Long,
+    syncMessage: String?,
+    isPairingSync: Boolean,
+    onPairSync: (String) -> Unit,
+    onSyncNow: () -> Unit,
+    onDisconnectSync: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showPairDialog by remember { mutableStateOf(false) }
+    var pairingCode by remember { mutableStateOf("") }
+    var showDisconnectDialog by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -80,6 +95,111 @@ internal fun MoreScreen(
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
+        }
+
+        MoreSectionTitle("Синхронизация с ChatGPT")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    if (syncConnected) "Устройство подключено" else "Устройство не подключено",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    when {
+                        syncLastSuccessAt > 0L -> "Последняя успешная отправка: " +
+                            java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+                                .format(java.util.Date(syncLastSuccessAt))
+                        syncConnected -> "Подключено, первая отправка ещё не подтверждена."
+                        else -> "ChatGPT сможет читать только последний отправленный снимок портфеля."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Отправляются только выбранные данные портфеля. Синхронизация работает через интернет и не выполняет сделки.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (syncMessage != null) {
+                    Text(syncMessage, style = MaterialTheme.typography.bodySmall)
+                }
+                if (syncConnected) {
+                    Button(onClick = onSyncNow, modifier = Modifier.fillMaxWidth()) {
+                        Text("Синхронизировать сейчас")
+                    }
+                    TextButton(
+                        onClick = { showDisconnectDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Отключить и удалить облачную копию")
+                    }
+                } else {
+                    Button(onClick = { showPairDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (isPairingSync) "Подключаю…" else "Подключить ChatGPT")
+                    }
+                }
+            }
+        }
+
+        if (showDisconnectDialog) {
+            AlertDialog(
+                onDismissRequest = { showDisconnectDialog = false },
+                title = { Text("Отключить синхронизацию?") },
+                text = {
+                    Text("Токен этого устройства будет отозван, а все облачные снимки портфеля удалены. Локальные данные приложения не изменятся.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showDisconnectDialog = false
+                        onDisconnectSync()
+                    }) { Text("Отключить и удалить") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDisconnectDialog = false }) { Text("Отмена") }
+                }
+            )
+        }
+
+        if (showPairDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!isPairingSync) showPairDialog = false },
+                title = { Text("Подключение MyCapital") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Вставьте одноразовый код подключения, который будет выдан в чате ChatGPT.")
+                        OutlinedTextField(
+                            value = pairingCode,
+                            onValueChange = { pairingCode = it.filter { ch -> ch.isLetterOrDigit() }.take(64) },
+                            label = { Text("Одноразовый код") },
+                            singleLine = true,
+                            enabled = !isPairingSync
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = pairingCode.length == 64 && !isPairingSync,
+                        onClick = {
+                            onPairSync(pairingCode)
+                            pairingCode = ""
+                            showPairDialog = false
+                        }
+                    ) { Text("Подключить") }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !isPairingSync,
+                        onClick = { showPairDialog = false }
+                    ) { Text("Отмена") }
+                }
+            )
         }
 
         MoreSectionTitle("Разделы")
