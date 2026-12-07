@@ -87,6 +87,10 @@ interface PortfolioDao {
     @Query("SELECT * FROM operations ORDER BY operationDate DESC, id DESC")
     fun observeOperations(): Flow<List<OperationEntity>>
 
+    // Read-only sync export. The mapper must omit private/local-only fields.
+    @Query("SELECT * FROM operations ORDER BY operationDate ASC, id ASC")
+    suspend fun getAllOperationsForSync(): List<OperationEntity>
+
     @Query("SELECT * FROM operations WHERE accountId = :accountId ORDER BY operationDate ASC, id ASC")
     suspend fun getOperationsForAccount(accountId: String): List<OperationEntity>
 
@@ -123,6 +127,9 @@ interface PortfolioDao {
     @Query("SELECT * FROM payouts ORDER BY COALESCE(expectedDate, actualDate) ASC")
     fun observePayouts(): Flow<List<PayoutEntity>>
 
+    @Query("SELECT * FROM payouts ORDER BY COALESCE(expectedDate, actualDate) ASC, id ASC")
+    suspend fun getAllPayoutsForSync(): List<PayoutEntity>
+
     @Query("SELECT * FROM payouts WHERE sourceKey = :sourceKey LIMIT 1")
     suspend fun getPayoutBySourceKey(sourceKey: String): PayoutEntity?
 
@@ -158,6 +165,9 @@ interface PortfolioDao {
 
     @Query("SELECT * FROM portfolio_snapshots ORDER BY dateKey ASC")
     fun observePortfolioSnapshots(): Flow<List<PortfolioSnapshotEntity>>
+
+    @Query("SELECT * FROM portfolio_snapshots ORDER BY dateKey ASC")
+    suspend fun getAllPortfolioSnapshotsForSync(): List<PortfolioSnapshotEntity>
 
     @Query("SELECT * FROM portfolio_composition_snapshots ORDER BY dateKey ASC, accountId, dimension, category")
     fun observePortfolioCompositionSnapshots(): Flow<List<PortfolioCompositionSnapshotEntity>>
