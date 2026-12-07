@@ -23,6 +23,9 @@ import ru.mycapital.app.data.PortfolioDatabase
 import ru.mycapital.app.data.PortfolioBackup
 import ru.mycapital.app.data.PayoutEntity
 import ru.mycapital.app.data.PortfolioRepository
+import ru.mycapital.app.data.PortfolioSyncApi
+import ru.mycapital.app.data.PortfolioSyncScheduler
+import ru.mycapital.app.data.PortfolioSyncTokenStore
 
 @Composable
 internal fun MyCapitalApp() {
@@ -35,6 +38,10 @@ internal fun MyCapitalApp() {
     val total by dao.observePortfolioValue().collectAsState(initial = 0.0)
     val cashBalance by dao.observeCashBalance().collectAsState(initial = 0.0)
     val scope = rememberCoroutineScope()
+    var syncConnected by remember { mutableStateOf(PortfolioSyncTokenStore.isEnabled(context)) }
+    var syncLastSuccessAt by remember { mutableLongStateOf(PortfolioSyncTokenStore.lastSuccessAt(context)) }
+    var isPairingSync by remember { mutableStateOf(false) }
+    var syncMessage by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf(Screen.Overview) }
     var selectedAssetDetail by remember { mutableStateOf<AssetEntity?>(null) }
     var selectedMarketChartTicker by remember { mutableStateOf<String?>(null) }
@@ -192,6 +199,34 @@ internal fun MyCapitalApp() {
                     onExportData = { exportPicker.launch("my-capital-export.zip") },
                     onOpenAccounts = { selected = Screen.Accounts },
                     onOpenEvents = { selected = Screen.Events },
+                    syncConnected = syncConnected,
+                    syncLastSuccessAt = syncLastSuccessAt,
+                    syncMessage = syncMessage,
+                    isPairingSync = isPairingSync,
+                    onPairSync = { code ->
+                        isPairingSync = true
+                        syncMessage = null
+                        scope.launch {
+                            try {
+                                val token = withContext(Dispatchers.IO) { PortfolioSyncApi.pair(code) }
+                                withContext(Dispatchers.IO) {
+                                    PortfolioSyncTokenStore.saveToken(context, token)
+                                    PortfolioSyncScheduler.scheduleDaily(context)
+                                    PortfolioSyncScheduler.enqueueNow(context)
+                                }
+                                syncConnected = true
+                                syncMessage = "Устройство подключено. Первая синхронизация запущена."
+                            } catch (error: Exception) {
+                                syncMessage = error.message ?: "Не удалось подключить устройство."
+                            } finally {
+                                isPairingSync = false
+                            }
+                        }
+                    },
+                    onSyncNow = {
+                        PortfolioSyncScheduler.enqueueNow(context)
+                        syncMessage = "Синхронизация поставлена в очередь."
+                    },
                     modifier = Modifier.padding(padding)
                 )
             }
