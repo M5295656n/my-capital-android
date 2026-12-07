@@ -56,8 +56,9 @@ internal fun MyCapitalApp() {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val operations by dao.observeOperations().collectAsState(initial = emptyList())
     val payouts by dao.observePayouts().collectAsState(initial = emptyList())
-    LaunchedEffect(assets, operations, payouts, cashBalance, syncConnected) {
-        if (syncConnected) PortfolioSyncScheduler.enqueueAfterPortfolioChange(context)
+    LaunchedEffect(Unit) {
+        // Cancel daily and delayed auto-uploads left by previously installed versions.
+        PortfolioSyncScheduler.cancelAutomatic(context)
     }
     val marketCalendarItems by dao.observeMarketCalendarItems().collectAsState(initial = emptyList())
     val portfolioHistory = rememberPortfolioMarketHistoryState(
@@ -214,11 +215,10 @@ internal fun MyCapitalApp() {
                                 val token = withContext(Dispatchers.IO) { PortfolioSyncApi.pair(code) }
                                 withContext(Dispatchers.IO) {
                                     PortfolioSyncTokenStore.saveToken(context, token)
-                                    PortfolioSyncScheduler.scheduleDaily(context)
-                                    PortfolioSyncScheduler.enqueueNow(context)
+                                    PortfolioSyncScheduler.cancelAutomatic(context)
                                 }
                                 syncConnected = true
-                                syncMessage = "Устройство подключено. Первая синхронизация запущена."
+                                syncMessage = "Устройство подключено. Для отправки снимка нажмите «Синхронизировать сейчас»."
                             } catch (error: Exception) {
                                 syncMessage = error.message ?: "Не удалось подключить устройство."
                             } finally {
