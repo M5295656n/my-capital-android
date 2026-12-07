@@ -46,7 +46,10 @@ Deployed functions:
 - `mycapital-disconnect-device` — revokes the app token and deletes cloud snapshots.
 
 All custom-token functions use `verify_jwt=false` because they validate their own high-entropy bearer token.
-The database RPC gateway rejects direct execution by `anon` and `authenticated`.
+The app sends only the public Supabase publishable key in the `apikey` header; it grants no direct
+access to the private schema. The database RPC gateway rejects direct execution by `anon` and
+`authenticated`. Uploads are limited to one per device every 30 seconds; read-token calls are
+limited to one every two seconds.
 
 ## Android implementation
 
