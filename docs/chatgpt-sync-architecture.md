@@ -2,8 +2,8 @@
 
 ## Current status (2026-12-07)
 
-- Android implementation is on `feature/read-only-chatgpt-sync`; it is not yet merged into `main`.
-- Android app version: `0.4.51` (`versionCode = 161`).
+- Android implementation is merged into `main`; manual-only sync change is being prepared in `feature/manual-only-portfolio-sync`.
+- Android app version before this change: `0.4.51` (`versionCode = 161`); next build: `0.4.52` (`versionCode = 162`).
 - Supabase backend is deployed in EU West (Frankfurt).
 - Android CI run `47757009388` passed: unit tests, signed release APK, signing-certificate verification, instrumented tests, MOEX checks and dividend-history coverage checks.
 - The user installed version 0.4.51, paired the device, and the first snapshot was received successfully.
@@ -13,9 +13,9 @@
 
 ## Goal and sync behavior
 
-Android Room remains the source of truth. The app builds a versioned allow-listed JSON snapshot and uploads it over HTTPS after pairing. It schedules a daily background upload and a delayed upload after observed portfolio changes; WorkManager requires network access and retries transient failures. The user can also trigger a manual sync.
+Android Room remains the source of truth. The app builds a versioned allow-listed JSON snapshot and uploads it over HTTPS only after the user taps the manual sync button. Daily background uploads and delayed uploads after portfolio changes are disabled. On first launch after upgrading, the app cancels legacy periodic and delayed WorkManager jobs left by older versions. Pairing only saves the device token; it does not upload a snapshot. WorkManager still requires network access and retries transient failures for a manually requested upload.
 
-ChatGPT reads the latest successfully uploaded snapshot on demand through the connected Supabase integration using the dedicated latest-snapshot SQL wrapper and SELECT queries. This is not a live connection to the phone. The snapshot can become stale if the phone is offline, background work is delayed, or the user does not sync. Responses should state the capture time and warn when stale.
+ChatGPT reads the latest successfully uploaded snapshot on demand through the connected Supabase integration using the dedicated latest-snapshot SQL wrapper and SELECT queries. This is not a live connection to the phone. The snapshot can become stale if the phone is offline or the user does not manually sync. Responses should state the capture time and warn when stale.
 
 The separate `mycapital-read-portfolio` Edge Function and read-token table are deployed as a future read path, but no separate ChatGPT read token has been provisioned or used. The current connected Supabase route is operationally used for read-only SELECT queries; it should not be described as a separately isolated read-only database credential.
 
@@ -50,7 +50,7 @@ The Android app sends only the public Supabase publishable key in the `apikey` h
 - Internal Room IDs, broker account IDs, source keys, account names, notes, raw broker statements and backup archives are not included.
 - Payload is capped at 1 MiB; operations, payouts and history are bounded.
 - `PortfolioSyncTokenStore` encrypts the app upload token with AES-GCM using Android Keystore.
-- `PortfolioSyncWorker` uploads only when the user has paired; WorkManager jobs require network and retry transient failures.
+- `PortfolioSyncWorker` uploads only after the user manually requests sync and the device is paired; WorkManager requires network and retries transient failures.
 - Disconnect revokes the device token and deletes cloud snapshots; local Room data remains unchanged.
 - The instrumented snapshot test checks data minimization and SHA-256 consistency.
 
@@ -71,10 +71,10 @@ The Android app sends only the public Supabase publishable key in the `apikey` h
 3. [Complete] Deploy private Supabase tables, restricted SQL gateway and four custom-token Edge Functions.
 4. [Complete] Pair the user's Android device and verify the first uploaded snapshot.
 5. [Complete] Reconcile the snapshot's position total with the summary and verify record counts and truncation flags.
-6. [Complete] Android CI and signed APK validation passed on the PR head. Merge remains pending explicit user approval.
+6. [Complete] Initial Android CI and signed APK validation passed for version 0.4.51; manual-only sync change requires a new CI run and signed APK.
 
 ## Remaining limitations
 
-- Background sync timing is controlled by Android/WorkManager and is not guaranteed to occur at an exact minute.
+- No background portfolio uploads are scheduled. Only the manual sync button initiates an upload.
 - ChatGPT sees the latest successfully uploaded snapshot, not instantaneous phone state.
 - A separate isolated ChatGPT read-token/MCP integration is not active in the current ChatGPT plan; current reads use the connected Supabase integration and SELECT queries.
