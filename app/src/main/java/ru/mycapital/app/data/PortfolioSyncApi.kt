@@ -9,6 +9,8 @@ import java.util.concurrent.TimeUnit
 
 internal object PortfolioSyncApi {
     private const val BASE_URL = "https://apsqpdkmqfzetcevlxnw.supabase.co/functions/v1"
+    // Supabase publishable key is intentionally public; private tables grant it no direct access.
+    private const val PUBLISHABLE_KEY = "sb_publishable_kKoYwkVdeX7WZ7sTA9M6jQ_EztnIKtz"
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -53,7 +55,7 @@ internal object PortfolioSyncApi {
     }
 
     private fun execute(request: Request): JSONObject {
-        client.newCall(request).execute().use { response ->
+        client.newCall(request.newBuilder().header("apikey", PUBLISHABLE_KEY).build()).execute().use { response ->
             val responseText = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val safeMessage = runCatching { JSONObject(responseText).optString("error") }
