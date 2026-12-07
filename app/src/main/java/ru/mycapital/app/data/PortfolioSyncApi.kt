@@ -34,6 +34,14 @@ internal object PortfolioSyncApi {
         return token
     }
 
+    fun disconnect(token: String) {
+        execute(
+            Request.Builder().url("$BASE_URL/mycapital-disconnect-device")
+                .header("Authorization", "Bearer $token")
+                .post("{}".toRequestBody(jsonMediaType)).build()
+        )
+    }
+
     fun upload(token: String, snapshot: SyncSnapshotEnvelope) {
         val body = JSONObject().put("payloadJson", snapshot.payloadJson)
             .put("sha256", snapshot.sha256).toString()
