@@ -43,6 +43,7 @@ class CorporateEventsWorker(
             // Add issuer-confirmed announcements that may not yet be present in the public feed.
             val events = removeSupersededDividendForecasts(mergeOfficialDividendAnnouncements(fetchedEvents, today))
             providerDividendEvents = events
+            val operationsByAssetId = equities.associate { asset -> asset.id to dao.getOperationsForAsset(asset.id) }
             feedEvents = events.size
             setProgress(Data.Builder().putString("summary", "Long/Short: получено событий $feedEvents; проверяю совпадения с тикерами портфеля…").build())
             val byTicker = equities.associateBy { normalizeDividendTicker(it.ticker) }
@@ -71,13 +72,15 @@ class CorporateEventsWorker(
                 matched.forEach { event ->
                     val ticker = normalizeDividendTicker(event.ticker)
                     val asset = byTicker[ticker] ?: return@forEach
+                    val entitledQuantity = dividendEntitledQuantity(asset.quantity, event.recordDate, operationsByAssetId[asset.id].orEmpty())
+                    if (entitledQuantity <= 0.0) return@forEach
                     val payout = PayoutEntity(
                         assetId = asset.id,
                         ticker = asset.ticker,
                         payoutType = "Дивиденд",
                         amountPerUnit = event.amountPerUnit,
-                        quantity = asset.quantity,
-                        totalAmount = event.amountPerUnit * asset.quantity,
+                        quantity = entitledQuantity,
+                        totalAmount = event.amountPerUnit * entitledQuantity,
                         taxAmount = 0.0,
                         expectedDate = event.paymentDate ?: event.recordDate,
                         actualDate = null,
@@ -157,6 +160,7 @@ class CorporateEventsWorker(
                     .filter { !it.isBefore(today) }
                     .distinct()
                     .toList()
+                val assetOperations = dao.getOperationsForAsset(asset.id)
                 val forecasts = calculateHistoricalDividendForecasts(
                     ticker = asset.ticker,
                     dividends = history,
@@ -189,13 +193,15 @@ class CorporateEventsWorker(
                     forecasts.forEach { forecast ->
                         val estimatedRecordDate = forecast.recordDate.atStartOfDay(java.time.ZoneOffset.UTC)
                             .toInstant().toEpochMilli()
+                        val entitledQuantity = dividendEntitledQuantity(asset.quantity, estimatedRecordDate, assetOperations)
+                        if (entitledQuantity <= 0.0) return@forEach
                         val payout = PayoutEntity(
                             assetId = asset.id,
                             ticker = asset.ticker,
                             payoutType = "Дивиденд",
                             amountPerUnit = forecast.amountPerShare,
-                            quantity = asset.quantity,
-                            totalAmount = forecast.amountPerShare * asset.quantity,
+                            quantity = entitledQuantity,
+                            totalAmount = forecast.amountPerShare * entitledQuantity,
                             taxAmount = 0.0,
                             // Keep the historical estimate on the forecast timeline.
                             expectedDate = estimatedRecordDate,

@@ -20,8 +20,8 @@ android {
         applicationId = "ru.mycapital.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 162
-        versionName = "0.4.52"
+        versionCode = 163
+        versionName = "0.4.53"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
