@@ -133,6 +133,9 @@ interface PortfolioDao {
     @Query("SELECT * FROM payouts WHERE sourceKey = :sourceKey LIMIT 1")
     suspend fun getPayoutBySourceKey(sourceKey: String): PayoutEntity?
 
+    @Query("DELETE FROM payouts WHERE id = :payoutId AND status != 'RECEIVED'")
+    suspend fun deleteUnreceivedPayoutById(payoutId: Long)
+
     @Query("DELETE FROM payouts WHERE sourceKey LIKE 'LONGSHORT:%' AND UPPER(ticker) = UPPER(:ticker) AND status != 'RECEIVED'")
     suspend fun deleteUnreceivedLongShortDividendEventsForTicker(ticker: String)
 

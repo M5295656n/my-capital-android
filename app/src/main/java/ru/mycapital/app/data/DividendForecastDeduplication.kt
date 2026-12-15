@@ -166,3 +166,47 @@ internal fun hasProviderDividendOnRecordDate(
             confirmedAmount.isFinite() && kotlin.math.abs(amountPerShare - confirmedAmount) <= 0.01
         (confirmedDate == forecastDate) || (sameMonth && sameAmount)
     }
+
+
+/** Final database-level guard for duplicate unpaid dividend rows across providers and app versions. */
+internal fun duplicateUnreceivedDividendPayoutIds(payouts: List<PayoutEntity>): Set<Long> {
+    fun eventDate(p: PayoutEntity): LocalDate? =
+        (p.expectedDate ?: p.recordDate)?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+        }
+    fun priority(p: PayoutEntity) = ru.mycapital.app.dividendStatusPriority(p.status)
+    val kept = mutableListOf<PayoutEntity>()
+    val duplicates = linkedSetOf<Long>()
+    val ordered = payouts.filter {
+        it.status != "RECEIVED" && it.payoutType.contains("дивиденд", ignoreCase = true) && eventDate(it) != null
+    }.sortedBy { eventDate(it) }
+    for (candidate in ordered) {
+        val candidateDate = eventDate(candidate)!!
+        val index = kept.indexOfFirst { existing ->
+            if (!existing.ticker.equals(candidate.ticker, true)) return@indexOfFirst false
+            val existingDate = eventDate(existing) ?: return@indexOfFirst false
+            val days = kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(existingDate, candidateDate))
+            val recommendationAnnouncement =
+                setOf(existing.status.uppercase(), candidate.status.uppercase()) == setOf("RECOMMENDED", "ANNOUNCED")
+            val sameAmount = existing.amountPerUnit.isFinite() && candidate.amountPerUnit.isFinite() &&
+                kotlin.math.abs(existing.amountPerUnit - candidate.amountPerUnit) <= 0.01
+            if (recommendationAnnouncement && sameAmount && days <= 30L) return@indexOfFirst true
+            val bothForecasts = existing.status.equals("FORECAST", true) && candidate.status.equals("FORECAST", true)
+            bothForecasts && days <= 45L &&
+                YearMonth.from(existingDate).plusMonths(1) >= YearMonth.from(candidateDate) &&
+                YearMonth.from(candidateDate).plusMonths(1) >= YearMonth.from(existingDate)
+        }
+        if (index < 0) {
+            kept += candidate
+        } else {
+            val existing = kept[index]
+            val forecastPair = existing.status.equals("FORECAST", true) && candidate.status.equals("FORECAST", true)
+            val keepCandidate = if (forecastPair) candidateDate.isAfter(eventDate(existing)!!) else priority(candidate) < priority(existing)
+            if (keepCandidate) {
+                duplicates += existing.id
+                kept[index] = candidate
+            } else duplicates += candidate.id
+        }
+    }
+    return duplicates
+}

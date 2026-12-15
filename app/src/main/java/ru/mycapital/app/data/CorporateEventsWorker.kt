@@ -294,6 +294,12 @@ class CorporateEventsWorker(
             }
         }
 
+        // Reconcile legacy and cross-provider rows after refreshing all dividend sources.
+        database.withTransaction {
+            duplicateUnreceivedDividendPayoutIds(dao.getAllPayoutsForSync())
+                .forEach { dao.deleteUnreceivedPayoutById(it) }
+        }
+
         val summary = buildString {
             append("Акции: получено событий $feedEvents, совпадений $matchedDividends, записей $importedDividends; прогнозов по истории дивидендов добавлено/обновлено $historyForecastsSaved. ")
             append("Облигации: найдено ${bondAssets.size}, получено будущих событий выплат (купоны, амортизации, погашения) $bondEventsReceived, записей добавлено/обновлено $bondPayoutsSaved, неподдерживаемых $unsupportedBonds.")
