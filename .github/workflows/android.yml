@@ -1,4 +1,5 @@
 name: Android CI
+# Release validation targets MyCapital 0.4.54 (versionCode 164).
 
 concurrency:
   group: android-ci-${{ github.ref }}
