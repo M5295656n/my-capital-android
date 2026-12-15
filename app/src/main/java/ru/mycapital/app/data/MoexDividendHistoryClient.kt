@@ -253,7 +253,6 @@ internal fun reconcileAdjacentMonthDividendForecasts(
     }
     return reconciled.sortedBy { it.recordDate }
 }
-}
 
 /** Forward dividend yield based on payout records already stored in the portfolio database. */
 internal fun calculateForwardDividendYieldPercentFromPayouts(
