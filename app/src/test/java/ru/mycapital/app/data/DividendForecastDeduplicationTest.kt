@@ -10,6 +10,24 @@ class DividendForecastDeduplicationTest {
     private fun event(ticker: String, status: String, recordDate: String?, paymentDate: String?, key: String, amount: Double = 31.44) =
         DividendCalendarEvent(ticker, amount, status, recordDate?.let(::millis), paymentDate?.let(::millis), key)
 
+    @Test
+    fun recommendedAndAnnouncedX5RowsWithSameAmountAndNearbyDatesCollapseToAnnouncement() {
+        val events = listOf(
+            event("X5", "RECOMMENDED", "2026-12-11", null, "x5-recommended", 204.0),
+            event("X5", "ANNOUNCED", "2026-12-25", null, "x5-announced", 204.0)
+        )
+        assertEquals(listOf("x5-announced"), removeSupersededDividendForecasts(events).map { it.sourceKey })
+    }
+
+    @Test
+    fun independentConfirmedX5EventsWithDifferentAmountsRemainSeparate() {
+        val events = listOf(
+            event("X5", "RECOMMENDED", "2027-03-10", null, "x5-a", 204.0),
+            event("X5", "ANNOUNCED", "2027-06-10", null, "x5-b", 180.0)
+        )
+        assertEquals(setOf("x5-a", "x5-b"), removeSupersededDividendForecasts(events).map { it.sourceKey }.toSet())
+    }
+
     @Test fun differentEstimatedAndOfficialDatesInSameMonthReplaceForecast() {
         val events = listOf(
             event("TATN", "FORECAST", "2027-01-10", null, "jan-forecast"),
@@ -187,5 +205,46 @@ class DividendForecastDeduplicationTest {
         )
 
         assertEquals(listOf("history-b"), remaining.map { it.sourceKey })
+    }
+}
+
+
+class PersistedDividendDeduplicationTest {
+    private fun millis(date: String) = LocalDate.parse(date).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+    private fun payout(id: Long, ticker: String, status: String, date: String, amount: Double, source: String) =
+        PayoutEntity(id = id, assetId = null, ticker = ticker, payoutType = "Дивиденд",
+            amountPerUnit = amount, quantity = 1.0, totalAmount = amount, expectedDate = millis(date),
+            status = status, sourceKey = source)
+
+    @Test fun legacyX5RecommendationAndAnnouncementRowsCollapseAcrossDifferentSourceKeys() {
+        val rows = listOf(
+            payout(1, "X5", "RECOMMENDED", "2026-12-11", 204.0, "legacy-recommended"),
+            payout(2, "X5", "ANNOUNCED", "2026-12-25", 204.0, "new-announced")
+        )
+        assertEquals(setOf(1L), duplicateUnreceivedDividendPayoutIds(rows))
+    }
+
+    @Test fun adjacentMonthLukoilForecastsCollapseEvenWhenAmountsDiffer() {
+        val rows = listOf(
+            payout(10, "LKOH", "FORECAST", "2027-05-20", 550.0, "old-may"),
+            payout(11, "LKOH", "FORECAST", "2027-06-18", 489.50, "new-june")
+        )
+        assertEquals(setOf(10L), duplicateUnreceivedDividendPayoutIds(rows))
+    }
+
+    @Test fun independentConfirmedDividendEventsAreNotCollapsed() {
+        val rows = listOf(
+            payout(20, "TATN", "ANNOUNCED", "2027-01-10", 31.44, "tatn-a"),
+            payout(21, "TATN", "ANNOUNCED", "2027-01-29", 20.0, "tatn-b")
+        )
+        assertEquals(emptySet<Long>(), duplicateUnreceivedDividendPayoutIds(rows))
+    }
+
+    @Test fun receivedPayoutIsNeverDeleted() {
+        val rows = listOf(
+            payout(30, "X5", "RECEIVED", "2026-12-11", 204.0, "received"),
+            payout(31, "X5", "ANNOUNCED", "2026-12-25", 204.0, "announced")
+        )
+        assertEquals(emptySet<Long>(), duplicateUnreceivedDividendPayoutIds(rows))
     }
 }

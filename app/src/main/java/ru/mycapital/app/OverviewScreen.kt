@@ -75,17 +75,18 @@ internal fun OverviewScreen(
     val openCost = assets.sumOf { it.quantity * it.averagePrice }
     val unrealized = total - openCost
     val resultWithoutExternalFlowLedger = unrealized + realized + receivedPayouts - redeemedCostBasis
-    val totalProfit = if (operations.any { it.operationType == "Пополнение" || it.operationType == "Вывод" }) {
+    // Broker snapshots can initialize positions without acquisition cost. In that case
+    // portfolio value minus recorded deposits can mislabel pre-existing assets as a loss.
+    val hasUnknownOpenCostBasis = assets.any { it.quantity > 0.0000001 && (!it.averagePrice.isFinite() || it.averagePrice <= 0.0) }
+    val totalProfit = if (hasUnknownOpenCostBasis) Double.NaN else if (operations.any { it.operationType == "Пополнение" || it.operationType == "Вывод" }) {
         portfolioTotal - netContributions
     } else {
-        // Without a recorded funding history, avoid presenting cost-basis-only
-        // unrealized P/L as lifetime profit.
         resultWithoutExternalFlowLedger
     }
     val profitPercent = when {
+        !totalProfit.isFinite() -> null
         netContributions > 0.0 -> totalProfit / netContributions * 100.0
-        openCost + redeemedCostBasis > 0.0 ->
-            resultWithoutExternalFlowLedger / (openCost + redeemedCostBasis) * 100.0
+        openCost + redeemedCostBasis > 0.0 -> resultWithoutExternalFlowLedger / (openCost + redeemedCostBasis) * 100.0
         else -> null
     }
     val history = historyResult.points
@@ -183,11 +184,12 @@ val annualizedReturn = remember(history) {
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    (if (totalProfit >= 0) "▲ +" else "▼ −") + "${money(kotlin.math.abs(totalProfit))} ₽" +
-                        (profitPercent?.let { " (${if (it >= 0) "+" else ""}${String.format(java.util.Locale("ru", "RU"), "%.2f", it)}%)" } ?: ""),
+                    if (!totalProfit.isFinite()) "Прибыль/убыток не рассчитаны: у части позиций не определена себестоимость" else
+                        (if (totalProfit >= 0) "▲ +" else "▼ −") + "${money(kotlin.math.abs(totalProfit))} ₽" +
+                            (profitPercent?.let { " (${if (it >= 0) "+" else ""}${String.format(java.util.Locale("ru", "RU"), "%.2f", it)}%)" } ?: ""),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (totalProfit >= 0) Color(0xFF25D879) else Color(0xFFFF5964)
+                    color = if (!totalProfit.isFinite()) MaterialTheme.colorScheme.onSurfaceVariant else if (totalProfit >= 0) Color(0xFF25D879) else Color(0xFFFF5964)
                 )
                 if (history.isEmpty()) {
                     Box(

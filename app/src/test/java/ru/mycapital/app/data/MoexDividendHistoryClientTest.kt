@@ -717,4 +717,24 @@ class MoexDividendHistoryClientTest {
 
     private fun dividend(date: String, amount: Double) =
         HistoricalDividend("SBER", LocalDate.parse(date), amount, "RUB")
+    @Test
+    fun adjacentMonthLukoilHistoryForecastsWithin45DaysCollapseToOneEstimate() {
+        val forecasts = listOf(
+            HistoricalDividendForecast("LKOH", 550.0, LocalDate.parse("2027-05-20"), "lkoh-may"),
+            HistoricalDividendForecast("LKOH", 489.50, LocalDate.parse("2027-06-18"), "lkoh-june")
+        )
+        val result = reconcileAdjacentMonthDividendForecasts(forecasts)
+        assertEquals(1, result.size)
+        assertEquals("lkoh-june", result.single().sourceKey)
+    }
+
+    @Test
+    fun separateQuarterlyDividendForecastsMoreThan45DaysApartRemainSeparate() {
+        val forecasts = listOf(
+            HistoricalDividendForecast("LKOH", 200.0, LocalDate.parse("2027-03-01"), "lkoh-q1"),
+            HistoricalDividendForecast("LKOH", 210.0, LocalDate.parse("2027-06-01"), "lkoh-q2")
+        )
+        assertEquals(2, reconcileAdjacentMonthDividendForecasts(forecasts).size)
+    }
+
 }
