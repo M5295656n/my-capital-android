@@ -10,6 +10,24 @@ class DividendForecastDeduplicationTest {
     private fun event(ticker: String, status: String, recordDate: String?, paymentDate: String?, key: String, amount: Double = 31.44) =
         DividendCalendarEvent(ticker, amount, status, recordDate?.let(::millis), paymentDate?.let(::millis), key)
 
+    @Test
+    fun recommendedAndAnnouncedX5RowsWithSameAmountAndNearbyDatesCollapseToAnnouncement() {
+        val events = listOf(
+            event("X5", "RECOMMENDED", "2026-12-11", null, "x5-recommended", 204.0),
+            event("X5", "ANNOUNCED", "2026-12-25", null, "x5-announced", 204.0)
+        )
+        assertEquals(listOf("x5-announced"), removeSupersededDividendForecasts(events).map { it.sourceKey })
+    }
+
+    @Test
+    fun independentConfirmedX5EventsWithDifferentAmountsRemainSeparate() {
+        val events = listOf(
+            event("X5", "RECOMMENDED", "2027-03-10", null, "x5-a", 204.0),
+            event("X5", "ANNOUNCED", "2027-06-10", null, "x5-b", 180.0)
+        )
+        assertEquals(setOf("x5-a", "x5-b"), removeSupersededDividendForecasts(events).map { it.sourceKey }.toSet())
+    }
+
     @Test fun differentEstimatedAndOfficialDatesInSameMonthReplaceForecast() {
         val events = listOf(
             event("TATN", "FORECAST", "2027-01-10", null, "jan-forecast"),
