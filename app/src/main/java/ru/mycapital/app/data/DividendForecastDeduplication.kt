@@ -17,6 +17,15 @@ private fun removeDuplicateDividendEvents(events: List<DividendCalendarEvent>): 
             val existingPaymentDate = eventDate(existing.paymentDate)
             val existingExpectedDate = existingPaymentDate ?: existingRecordDate
             val candidateExpectedDate = candidatePaymentDate ?: candidateRecordDate
+            val recommendationAnnouncementPair =
+                setOf(existing.status.uppercase(), candidate.status.uppercase()) == setOf("RECOMMENDED", "ANNOUNCED")
+            val sameFiniteAmount = existing.amountPerUnit.isFinite() && candidate.amountPerUnit.isFinite() &&
+                kotlin.math.abs(existing.amountPerUnit - candidate.amountPerUnit) <= 0.01
+            val nearbyExpectedDates = existingExpectedDate != null && candidateExpectedDate != null &&
+                kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(existingExpectedDate, candidateExpectedDate)) <= 30L
+            // X5/provider feeds can publish the same proposed distribution first as RECOMMENDED
+            // and later as ANNOUNCED, with different expected dates. Prefer the announcement.
+            if (recommendationAnnouncementPair && sameFiniteAmount && nearbyExpectedDates) return@indexOfFirst true
             // Historical estimates are limited to one event per ticker/month.
             // Two different model dates/amounts in the same month are not two
             // independently confirmed issuer distributions.
