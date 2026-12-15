@@ -233,17 +233,24 @@ internal fun calculateHistoricalDividendForecasts(
         else -> annualSlotForecasts
     }
 
-    // Forecasts represent expected issuer distributions, not separate source
-    // rows. Never create two estimated payouts for the same ticker in one
-    // calendar month, even when the inferred dates/amounts differ slightly.
+    return reconcileAdjacentMonthDividendForecasts(forecasts).sortedBy { it.recordDate }
+}
+
+/** Collapse adjacent-month history-only estimates that are too close to represent separate regular payouts. */
+internal fun reconcileAdjacentMonthDividendForecasts(
+    forecasts: List<HistoricalDividendForecast>,
+    minimumGapDays: Long = 45L
+): List<HistoricalDividendForecast> {
     val reconciled = mutableListOf<HistoricalDividendForecast>()
     forecasts.sortedBy { it.recordDate }.forEach { candidate ->
-        val alreadyForecastedMonth = reconciled.any { existing ->
-            java.time.YearMonth.from(existing.recordDate) == java.time.YearMonth.from(candidate.recordDate)
+        val sameMonth = reconciled.any { java.time.YearMonth.from(it.recordDate) == java.time.YearMonth.from(candidate.recordDate) }
+        val tooClose = reconciled.any { existing ->
+            kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(existing.recordDate, candidate.recordDate)) <= minimumGapDays
         }
-        if (!alreadyForecastedMonth) reconciled += candidate
+        if (!sameMonth && !tooClose) reconciled += candidate
     }
-    return reconciled.sortedBy { it.recordDate }
+    return reconciled
+}
 }
 
 /** Forward dividend yield based on payout records already stored in the portfolio database. */
