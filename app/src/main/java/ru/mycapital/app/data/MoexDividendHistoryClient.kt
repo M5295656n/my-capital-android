@@ -242,14 +242,16 @@ internal fun reconcileAdjacentMonthDividendForecasts(
     minimumGapDays: Long = 45L
 ): List<HistoricalDividendForecast> {
     val reconciled = mutableListOf<HistoricalDividendForecast>()
-    forecasts.sortedBy { it.recordDate }.forEach { candidate ->
+    // Process latest dates first: when adjacent-month slots overlap, retain the
+    // estimate anchored to the most recent historical payment.
+    forecasts.sortedByDescending { it.recordDate }.forEach { candidate ->
         val sameMonth = reconciled.any { java.time.YearMonth.from(it.recordDate) == java.time.YearMonth.from(candidate.recordDate) }
         val tooClose = reconciled.any { existing ->
             kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(existing.recordDate, candidate.recordDate)) <= minimumGapDays
         }
         if (!sameMonth && !tooClose) reconciled += candidate
     }
-    return reconciled
+    return reconciled.sortedBy { it.recordDate }
 }
 }
 
