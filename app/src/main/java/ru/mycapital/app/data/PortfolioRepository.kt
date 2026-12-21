@@ -586,12 +586,35 @@ class PortfolioRepository(private val database: PortfolioDatabase) {
                 val legacyDuplicateMatchesAccount = legacyDuplicate != null &&
                     (legacyDuplicate.accountId == null || legacyDuplicate.accountId == report.accountId)
                 if (scopedDuplicate != null) {
-                    dao.updateOperationTimestamps(scopedSourceKey, brokerTradeTimestamp(trade.tradeDate, trade.time), settlementTimestamp)
+                    dao.repairImportedTrade(
+                        operationId = scopedDuplicate.id,
+                        assetId = row.assetId,
+                        ticker = row.ticker ?: trade.ticker.uppercase(),
+                        quantity = row.quantity,
+                        price = row.price,
+                        commission = row.commission,
+                        operationDate = row.operationDate,
+                        settlementDate = settlementTimestamp,
+                        note = row.note,
+                        accountId = report.accountId
+                    )
                     duplicates++
                 } else if (legacyDuplicateMatchesAccount) {
                     // Upgrade older imports in place only when the old row is known
                     // to belong to this account (or has no account identity to disambiguate).
-                    dao.updateOperationTimestamps(trade.sourceKey, brokerTradeTimestamp(trade.tradeDate, trade.time), settlementTimestamp)
+                    // Crucially, restore its asset link so it participates in FIFO cost basis.
+                    dao.repairImportedTrade(
+                        operationId = legacyDuplicate!!.id,
+                        assetId = row.assetId,
+                        ticker = row.ticker ?: trade.ticker.uppercase(),
+                        quantity = row.quantity,
+                        price = row.price,
+                        commission = row.commission,
+                        operationDate = row.operationDate,
+                        settlementDate = settlementTimestamp,
+                        note = row.note,
+                        accountId = report.accountId
+                    )
                     duplicates++
                 } else {
                     val id = dao.insertImportedOperation(row)

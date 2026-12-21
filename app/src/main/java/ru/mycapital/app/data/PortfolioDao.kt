@@ -112,6 +112,34 @@ interface PortfolioDao {
     @Query("UPDATE operations SET operationDate = :operationDate, settlementDate = :settlementDate WHERE sourceKey = :sourceKey")
     suspend fun updateOperationTimestamps(sourceKey: String, operationDate: Long, settlementDate: Long)
 
+    // Repair older broker imports in place: a legacy duplicate may have no asset link,
+    // or may carry stale execution fields. Keep its original sourceKey for deduplication.
+    @Query("""
+        UPDATE operations SET
+            assetId = COALESCE(:assetId, assetId),
+            ticker = :ticker,
+            quantity = :quantity,
+            price = :price,
+            commission = :commission,
+            operationDate = :operationDate,
+            settlementDate = :settlementDate,
+            note = :note,
+            accountId = COALESCE(accountId, :accountId)
+        WHERE id = :operationId
+    """)
+    suspend fun repairImportedTrade(
+        operationId: Long,
+        assetId: Long?,
+        ticker: String,
+        quantity: Double,
+        price: Double,
+        commission: Double,
+        operationDate: Long,
+        settlementDate: Long,
+        note: String,
+        accountId: String
+    )
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertImportedOperation(operation: OperationEntity): Long
 
