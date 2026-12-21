@@ -610,8 +610,14 @@ class BrokerReportRepositoryInstrumentedTest {
         val tradeTime = "19:36:44"
         val expectedTradeTimestamp = brokerTradeTimestamp(date, tradeTime)
 
-        // Simulate an older app import: the purchase was stored at midnight and
-        // therefore had an earlier database ID than the deposit imported later.
+        // Simulate an older app import: the purchase was stored at midnight,
+        // without an asset link, and therefore could not participate in FIFO cost basis.
+        val legacyAssetId = dao.insertAsset(
+            AssetEntity(
+                ticker = "SU26246RMFS7", name = "ОФЗ", assetType = "Облигация",
+                quantity = 3.0, averagePrice = 0.0, currentPrice = 805.59
+            )
+        )
         dao.insertOperation(
             OperationEntity(
                 assetId = null,
@@ -661,6 +667,14 @@ class BrokerReportRepositoryInstrumentedTest {
         assertEquals(listOf("Пополнение", "Покупка"), operations.map { it.operationType })
         assertEquals(expectedTradeTimestamp, operations.single { it.operationType == "Покупка" }.operationDate)
         assertEquals(depositTimestamp, operations.single { it.operationType == "Пополнение" }.operationDate)
+        val repairedTrade = dao.getOperationsForAsset(legacyAssetId).single()
+        assertEquals(legacyAssetId, repairedTrade.assetId)
+        assertEquals(3.0, repairedTrade.quantity, 0.000001)
+        assertEquals(805.59, repairedTrade.price, 0.000001)
+        assertEquals(1.66, repairedTrade.commission, 0.000001)
+        assertEquals(805.59 + (1.66 / 3.0), calculateAverageCostFromCompleteHistory(
+            dao.getOperationsForAsset(legacyAssetId), 3.0
+        )!!, 0.000001)
     }
 
 
