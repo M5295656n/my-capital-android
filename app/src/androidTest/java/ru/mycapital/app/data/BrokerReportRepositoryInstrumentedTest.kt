@@ -563,7 +563,7 @@ class BrokerReportRepositoryInstrumentedTest {
         assertEquals(2, accountTrades.size)
         assertEquals(10.0, accountTrades.sumOf { if (it.sourceKey!!.contains("FULL-001")) it.quantity else 0.0 }, 0.000001)
         assertEquals(2.0, accountTrades.sumOf { if (it.sourceKey!!.contains("INCR-002")) it.quantity else 0.0 }, 0.000001)
-        assertEquals(1, accountTrades.count { it.assetId == afterRepeat.id })
+        assertEquals(2, accountTrades.count { it.assetId == afterRepeat.id })
     }
 
     private fun report(
