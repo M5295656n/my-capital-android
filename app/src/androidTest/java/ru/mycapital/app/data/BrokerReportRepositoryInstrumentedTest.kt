@@ -490,6 +490,82 @@ class BrokerReportRepositoryInstrumentedTest {
         assertEquals(0, operations.count { it.sourceKey?.contains(":CASH:SBER:IIS:CASH:") == true })
     }
 
+    @Test
+    fun fullHistoryThenIncrementalPurchaseUpdatesCostBasisAndDuplicateImportIsIdempotent() = runBlocking {
+        val firstReport = report(
+            accountId = "S25F9ZU",
+            closingCash = 100.0,
+            assets = listOf(
+                BrokerReportAsset(
+                    name = "ABC", ticker = "ABC", isin = "RU000A",
+                    openingQuantity = 0.0, closingQuantity = 10.0,
+                    closingPrice = 110.0, closingValue = 1_100.0,
+                    assetType = "Акция"
+                )
+            ),
+            trades = listOf(
+                trade("FULL-001", "И").copy(
+                    tradeDate = LocalDate.parse("2026-10-10"),
+                    settlementDate = LocalDate.parse("2026-10-12"),
+                    quantity = 10.0, price = 100.0, grossAmount = 1_000.0,
+                    brokerFee = 0.8, exchangeFee = 0.2
+                )
+            )
+        ).copy(periodEnd = LocalDate.parse("2026-10-31"))
+
+        val initial = repository.importAndReconcileBrokerReport(firstReport)
+        val assetAfterFullHistory = dao.getAssetByTicker("ABC")!!
+        assertEquals(1, initial.history.imported)
+        assertEquals(10.0, assetAfterFullHistory.quantity, 0.000001)
+        assertEquals(100.1, assetAfterFullHistory.averagePrice, 0.000001)
+
+        val incrementalReport = report(
+            accountId = "S25F9ZU",
+            closingCash = 75.0,
+            assets = listOf(
+                BrokerReportAsset(
+                    name = "ABC", ticker = "ABC", isin = "RU000A",
+                    openingQuantity = 10.0, closingQuantity = 12.0,
+                    closingPrice = 115.0, closingValue = 1_380.0,
+                    assetType = "Акция"
+                )
+            ),
+            trades = listOf(
+                trade("INCR-002", "ЗО").copy(
+                    tradeDate = LocalDate.parse("2026-11-05"),
+                    settlementDate = LocalDate.parse("2026-11-06"),
+                    quantity = 2.0, price = 120.0, grossAmount = 240.0,
+                    brokerFee = 0.3, exchangeFee = 0.1
+                )
+            )
+        ).copy(
+            periodStart = LocalDate.parse("2026-11-01"),
+            periodEnd = LocalDate.parse("2026-11-30")
+        )
+
+        val incremental = repository.importAndReconcileBrokerReport(incrementalReport)
+        val expectedAverage = (1_000.0 + 1.0 + 240.0 + 0.4) / 12.0
+        val afterIncremental = dao.getAssetByTicker("ABC")!!
+        assertEquals(1, incremental.history.imported)
+        assertEquals(0, incremental.history.unsettledSkipped)
+        assertEquals(12.0, afterIncremental.quantity, 0.000001)
+        assertEquals(expectedAverage, afterIncremental.averagePrice, 0.000001)
+
+        val repeated = repository.importAndReconcileBrokerReport(incrementalReport)
+        val afterRepeat = dao.getAssetByTicker("ABC")!!
+        val accountTrades = dao.getOperationsForAccount("S25F9ZU")
+            .filter { it.operationType == "Покупка" }
+
+        assertEquals(0, repeated.history.imported)
+        assertEquals(1, repeated.history.duplicates)
+        assertEquals(12.0, afterRepeat.quantity, 0.000001)
+        assertEquals(expectedAverage, afterRepeat.averagePrice, 0.000001)
+        assertEquals(2, accountTrades.size)
+        assertEquals(10.0, accountTrades.sumOf { if (it.sourceKey!!.contains("FULL-001")) it.quantity else 0.0 }, 0.000001)
+        assertEquals(2.0, accountTrades.sumOf { if (it.sourceKey!!.contains("INCR-002")) it.quantity else 0.0 }, 0.000001)
+        assertEquals(1, accountTrades.count { it.assetId == afterRepeat.id })
+    }
+
     private fun report(
         accountId: String = "403RY0J",
         closingCash: Double = 100.0,
